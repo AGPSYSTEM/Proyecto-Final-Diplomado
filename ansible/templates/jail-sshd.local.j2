@@ -1,0 +1,9 @@
+# Protección contra fuerza bruta SSH administrada por Ansible — Proyecto Final ESUMER OpsHub
+[sshd]
+enabled = true
+backend = systemd
+port = ssh
+maxretry = 3
+findtime = 10m
+bantime = 15m
+ignoreip = 127.0.0.1/8 ::1 {{ admin_ssh_cidr }}

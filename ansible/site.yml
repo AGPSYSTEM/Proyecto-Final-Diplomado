@@ -1,0 +1,255 @@
+---
+- name: "Proyecto Final · Hardening Linux y despliegue Docker de ESUMER OpsHub"
+  hosts: web_nodes
+  gather_facts: true
+  become: true
+
+  vars:
+    deploy_group: deployers
+    service_user: appops
+    app_base_dir: /opt/esumer-app
+    app_image_name: esumer-opshub
+    app_container_name: esumer-opshub
+    app_container_uid: "10001"
+    app_container_gid: "10001"
+
+  tasks:
+    # =========================================================================
+    # FASE 1 · Diagnóstico inicial
+    # =========================================================================
+    - name: "Fase 1 | Comprobar conectividad SSH con los nodos"
+      ansible.builtin.ping:
+      become: false
+
+    - name: "Fase 1 | Mostrar información del nodo y Availability Zone"
+      ansible.builtin.debug:
+        msg: >-
+          Nodo: {{ inventory_hostname }} |
+          AZ: {{ node_az }} |
+          SO: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }} |
+          IP privada: {{ ansible_facts['default_ipv4']['address'] }}
+      become: false
+
+    # =========================================================================
+    # FASE 2 · Paquetes base, Docker, usuarios y directorios
+    # =========================================================================
+    - name: "Fase 2 | Instalar Docker, Buildx, UFW, Fail2ban y dependencias"
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-buildx
+          - python3-requests
+          - ufw
+          - fail2ban
+          - python3-systemd
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        lock_timeout: 180
+
+    - name: "Fase 2 | Garantizar que el servicio Docker esté activo y habilitado al arranque"
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: "Fase 2 | Crear grupo operativo deployers"
+      ansible.builtin.group:
+        name: "{{ deploy_group }}"
+        state: present
+
+    - name: "Fase 2 | Crear cuenta de servicio sin login interactivo ni permisos sudo"
+      ansible.builtin.user:
+        name: "{{ service_user }}"
+        comment: "Cuenta de servicio operativa ESUMER OpsHub"
+        shell: /usr/sbin/nologin
+        system: true
+        create_home: false
+        groups:
+          - "{{ deploy_group }}"
+        append: false
+        state: present
+
+    - name: "Fase 2 | Agregar usuario administrativo ubuntu al grupo docker y deployers"
+      ansible.builtin.user:
+        name: ubuntu
+        groups:
+          - docker
+          - "{{ deploy_group }}"
+        append: true
+
+    - name: "Fase 2 | Crear directorio base /opt/esumer-app"
+      ansible.builtin.file:
+        path: "{{ app_base_dir }}"
+        state: directory
+        owner: root
+        group: "{{ deploy_group }}"
+        mode: "0750"
+
+    - name: "Fase 2 | Crear subdirectorios de código y persistencia con loop"
+      ansible.builtin.file:
+        path: "{{ app_base_dir }}/{{ item.name }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - name: src
+          owner: root
+          group: "{{ deploy_group }}"
+          mode: "0750"
+        - name: data
+          owner: "{{ app_container_uid }}"
+          group: "{{ app_container_gid }}"
+          mode: "0750"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # =========================================================================
+    # FASE 3 · Hardening Linux (SSH + UFW + Fail2ban)
+    # =========================================================================
+    - name: "Fase 3 | Aplicar hardening de OpenSSH"
+      ansible.builtin.template:
+        src: templates/01-esumer-ssh-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/01-esumer-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Aplicar hardening SSH
+
+    - name: "Fase 3 | UFW: permitir SSH exclusivamente desde la IP administrativa /32"
+      community.general.ufw:
+        rule: allow
+        proto: tcp
+        port: "22"
+        src: "{{ admin_ssh_cidr }}"
+        comment: "SSH administrativo autorizado"
+
+    - name: "Fase 3 | UFW: permitir puerto de aplicación solo desde la VPC (ALB)"
+      community.general.ufw:
+        rule: allow
+        proto: tcp
+        port: "{{ app_port | string }}"
+        src: "{{ vpc_cidr }}"
+        comment: "Trafico HTTP y health checks del ALB"
+
+    - name: "Fase 3 | UFW: establecer política de salida permitida"
+      community.general.ufw:
+        direction: outgoing
+        policy: allow
+
+    - name: "Fase 3 | UFW: activar firewall con política entrante denegada por defecto"
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+        state: enabled
+
+    - name: "Fase 3 | Configurar Fail2ban para proteger SSH"
+      ansible.builtin.template:
+        src: templates/jail-sshd.local.j2
+        dest: /etc/fail2ban/jail.d/esumer-sshd.local
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reiniciar Fail2ban
+
+    - name: "Fase 3 | Garantizar servicio Fail2ban activo y habilitado"
+      ansible.builtin.service:
+        name: fail2ban
+        state: started
+        enabled: true
+
+    # =========================================================================
+    # FASE 4 · Distribución de código, construcción Docker y despliegue
+    # =========================================================================
+    - name: "Fase 4 | Sincronizar código fuente y Dockerfile hacia /opt/esumer-app/src"
+      ansible.builtin.copy:
+        src: ../app/
+        dest: "{{ app_base_dir }}/src/"
+        owner: root
+        group: "{{ deploy_group }}"
+        mode: "0640"
+        directory_mode: "0750"
+      register: app_source_sync
+
+    - name: "Fase 4 | Generar archivo .env del nodo sin credenciales en texto plano"
+      ansible.builtin.template:
+        src: templates/app.env.j2
+        dest: "{{ app_base_dir }}/.env"
+        owner: root
+        group: "{{ deploy_group }}"
+        mode: "0640"
+      register: app_env_file
+
+    - name: "Fase 4 | Construir imagen Docker local {{ app_image_name }}:{{ app_version }}"
+      community.docker.docker_image_build:
+        name: "{{ app_image_name }}"
+        tag: "{{ app_version }}"
+        path: "{{ app_base_dir }}/src"
+        rebuild: "{{ 'always' if app_source_sync.changed else 'never' }}"
+      register: app_image_build
+
+    - name: "Fase 4 | Desplegar contenedor endurecido con reinicio automático tras reboot"
+      community.docker.docker_container:
+        name: "{{ app_container_name }}"
+        image: "{{ app_image_name }}:{{ app_version }}"
+        state: started
+        restart_policy: unless-stopped
+        recreate: "{{ app_image_build.changed or app_env_file.changed }}"
+        published_ports:
+          - "{{ app_port }}:{{ app_port }}"
+        env_file: "{{ app_base_dir }}/.env"
+        volumes:
+          - "{{ app_base_dir }}/data:/data"
+        cap_drop:
+          - ALL
+        security_opts:
+          - "no-new-privileges:true"
+        memory: "256m"
+        cpus: 0.5
+
+    # =========================================================================
+    # FASE 5 · Aplicar handlers pendientes y verificar salud de la aplicación
+    # =========================================================================
+    - name: "Fase 5 | Ejecutar handlers pendientes antes de la verificación final"
+      ansible.builtin.meta: flush_handlers
+
+    - name: "Fase 5 | Esperar respuesta HTTP 200 en http://127.0.0.1:{{ app_port }}/health"
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/health"
+        return_content: true
+        status_code: 200
+      register: health_check
+      retries: 10
+      delay: 3
+      until: health_check.status == 200
+
+    - name: "Fase 5 | Validar identidad del nodo y estado saludable del contenedor"
+      ansible.builtin.assert:
+        that:
+          - "health_check.json.status == 'healthy'"
+          - "health_check.json.node == inventory_hostname"
+          - "health_check.json.availability_zone == node_az"
+        success_msg: >-
+          Contenedor saludable en {{ inventory_hostname }} ({{ node_az }}): HTTP 200 en /health.
+        fail_msg: >-
+          El endpoint /health en {{ inventory_hostname }} no devolvió los datos esperados.
+
+  handlers:
+    - name: Validar sintaxis SSH
+      ansible.builtin.command:
+        cmd: sshd -t
+      changed_when: false
+      listen: Aplicar hardening SSH
+
+    - name: Reiniciar servicio SSH
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+      listen: Aplicar hardening SSH
+
+    - name: Reiniciar Fail2ban
+      ansible.builtin.service:
+        name: fail2ban
+        state: restarted

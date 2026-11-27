@@ -1,0 +1,27 @@
+# Terraform state, planes y variables locales con IPs reales
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfplan
+terraform/tfplan
+terraform/terraform.tfvars
+
+# Claves SSH privadas y certificados (NUNCA subir al repositorio)
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Inventario real de Ansible (con IPs reales) y variables secretas
+ansible/inventory.ini
+.env
+*.env
+!app/.env.example
+
+# Archivos temporales
+*.retry
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

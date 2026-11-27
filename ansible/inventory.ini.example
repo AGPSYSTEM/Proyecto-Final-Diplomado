@@ -1,0 +1,18 @@
+# Inventario de ejemplo — Proyecto Final DevOps AWS (ESUMER OpsHub)
+#
+# INSTRUCCIONES:
+# 1. Copia este archivo como `ansible/inventory.ini` (excluido en .gitignore).
+# 2. Reemplaza las IP ficticias por las IP reales de `terraform output web_instances`.
+# 3. Ajusta `admin_ssh_cidr` con tu IPv4 pública real (/32) autorizada en AWS.
+
+[web_nodes]
+ec2-web-1 ansible_host=203.0.113.21 node_az=us-east-2a
+ec2-web-2 ansible_host=203.0.113.22 node_az=us-east-2b
+
+[web_nodes:vars]
+admin_ssh_cidr=203.0.113.10/32
+vpc_cidr=10.20.0.0/16
+app_name=ESUMER OpsHub
+app_env=production
+app_version=1.0.0
+app_port=8000
