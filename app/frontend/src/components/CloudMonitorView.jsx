@@ -1,134 +1,241 @@
 import { useState } from "react";
-import { Cloud, ShieldCheck, Zap } from "lucide-react";
-import { fetchHealth } from "../services/api";
+import {
+  Activity,
+  CheckCircle2,
+  Cloud,
+  Database,
+  Lock,
+  RefreshCw,
+  Server,
+  Shield,
+} from "lucide-react";
+import { api } from "../services/api";
 
-export default function CloudMonitorView({ meta, onLatestNode }) {
-  const [logs, setLogs] = useState([]);
-  const [running, setRunning] = useState(false);
+export default function CloudMonitorView({ cloudInfo, onRefreshInfo }) {
+  const [probes, setProbes] = useState([]);
+  const [probing, setProbing] = useState(false);
 
-  async function runAlbTest() {
-    setRunning(true);
-    setLogs([]);
-    const out = [];
-    for (let i = 1; i <= 6; i += 1) {
+  async function runLoadBalancerTest() {
+    setProbing(true);
+    const results = [];
+    for (let i = 1; i <= 10; i += 1) {
+      const start = performance.now();
       try {
-        const data = await fetchHealth();
-        out.push({
-          index: i,
+        const res = await api.getHealth();
+        results.push({
+          seq: i,
+          node: res.node,
+          az: res.availability_zone,
+          ms: Math.round(performance.now() - start),
           ok: true,
-          node: data.node,
-          az: data.availability_zone,
-          container: data.container_id,
-          version: data.version,
         });
-        onLatestNode(data);
-      } catch (err) {
-        out.push({ index: i, ok: false, error: err.message });
+      } catch {
+        results.push({ seq: i, node: "error", az: "—", ms: 0, ok: false });
       }
-      setLogs([...out]);
     }
-    setRunning(false);
+    setProbes(results);
+    setProbing(false);
+    onRefreshInfo?.();
   }
 
-  const counts = logs.reduce((acc, row) => {
-    if (row.ok) {
-      const k = `${row.node} (${row.az})`;
-      acc[k] = (acc[k] || 0) + 1;
-    }
-    return acc;
-  }, {});
+  const azACount = probes.filter((p) => p.az?.endsWith("a")).length;
+  const azBCount = probes.filter((p) => p.az?.endsWith("b")).length;
+  const totalProbes = probes.length || 1;
 
   return (
     <div>
-      <section className="cloud-metrics">
-        <article className="cloud-metric-card">
-          <div className="cloud-metric-label">Nodo EC2 activo</div>
-          <div className="cloud-metric-value">{meta?.node || "..."}</div>
-        </article>
-        <article className="cloud-metric-card">
-          <div className="cloud-metric-label">Availability Zone</div>
-          <div className="cloud-metric-value">{meta?.availability_zone || "..."}</div>
-        </article>
-        <article className="cloud-metric-card">
-          <div className="cloud-metric-label">Contenedor Docker</div>
-          <div className="cloud-metric-value">{meta?.container_id || "..."}</div>
-        </article>
-        <article className="cloud-metric-card">
-          <div className="cloud-metric-label">Entorno / Versión</div>
-          <div className="cloud-metric-value">
-            {meta ? `${meta.environment} · v${meta.version}` : "..."}
+      <div className="page-header">
+        <div>
+          <div className="page-eyebrow">
+            <Cloud size={14} />
+            <span>Arquitectura Cloud Producción · AWS us-east-2</span>
           </div>
-        </article>
-      </section>
+          <h1 className="page-title">Observabilidad Multi-AZ &amp; Seguridad DevOps</h1>
+          <p className="page-subtitle">
+            Verifica en vivo cómo el Application Load Balancer distribuye el tráfico entre nodos EC2
+            independientes provisionados con Terraform y endurecidos con Ansible + Docker.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={runLoadBalancerTest}
+          disabled={probing}
+        >
+          <RefreshCw size={15} />
+          <span>{probing ? "Ejecutando 10 peticiones..." : "Probar Balanceo ALB (10x)"}</span>
+        </button>
+      </div>
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Cloud size={18} />
-            <span>Prueba de Balanceo Multi-AZ detrás del Application Load Balancer</span>
-          </h2>
-          <button
-            type="button"
-            data-air-clickable="true"
-            className="btn btn-holo"
-            onClick={runAlbTest}
-            disabled={running}
-          >
-            <Zap size={15} />
-            <span>{running ? "Consultando /health..." : "Probar 6 peticiones al ALB"}</span>
-          </button>
+      {/* Node Telemetry KPIs */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Instancia EC2 Actual</span>
+            <div className="kpi-icon indigo">
+              <Server size={17} />
+            </div>
+          </div>
+          <div className="kpi-value mono">{cloudInfo?.node || "—"}</div>
+          <div className="kpi-foot">Ubuntu 24.04 LTS · Docker multi-stage</div>
         </div>
 
-        <p className="item-desc">
-          Envía 6 peticiones consecutivas a <code>/health</code> a través del ALB en AWS (<code>us-east-2</code>) para comprobar el balanceo activo entre <code>us-east-2a</code> y <code>us-east-2b</code> o la continuidad durante un failover.
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Availability Zone</span>
+            <div className="kpi-icon emerald">
+              <Cloud size={17} />
+            </div>
+          </div>
+          <div className="kpi-value mono">{cloudInfo?.availability_zone || "—"}</div>
+          <div className="kpi-foot">Alta disponibilidad activa Multi-AZ</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Motor de Persistencia</span>
+            <div className="kpi-icon sky">
+              <Database size={17} />
+            </div>
+          </div>
+          <div className="kpi-value" style={{ fontSize: "1.2rem" }}>
+            {cloudInfo?.db_engine || "SQLite 3 WAL"}
+          </div>
+          <div className="kpi-foot mono">{cloudInfo?.db_path || "/data/aeropulse.db"}</div>
+        </div>
+
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span>Versión / Uptime</span>
+            <div className="kpi-icon amber">
+              <Activity size={17} />
+            </div>
+          </div>
+          <div className="kpi-value mono">v{cloudInfo?.app_version || "4.0.0"}</div>
+          <div className="kpi-foot mono">
+            Activo hace {Math.round(cloudInfo?.uptime_seconds || 0)} s
+          </div>
+        </div>
+      </div>
+
+      {/* Live ALB Round-Robin Proof */}
+      <section className="card" style={{ marginBottom: 18 }}>
+        <div className="card-head">
+          <h2 className="card-title">
+            <Activity size={18} color="var(--accent)" />
+            <span>Verificador en Vivo de Balanceo Round-Robin (ALB → Target Group :8000)</span>
+          </h2>
+          <span className="badge badge-emerald">Health Check /health HTTP 200</span>
+        </div>
+
+        <p style={{ margin: "0 0 12px", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+          Pulsa <strong>Probar Balanceo ALB (10x)</strong> para enviar 10 solicitudes consecutivas
+          sin caché contra <code>/health</code> y confirmar la alternancia real entre{" "}
+          <span className="mono">ec2-web-1 (us-east-2a)</span> y{" "}
+          <span className="mono">ec2-web-2 (us-east-2b)</span>.
         </p>
 
-        {Object.keys(counts).length > 0 && (
-          <div className="az-summary">
-            {Object.entries(counts).map(([label, total]) => (
-              <span className="tag tag-info" key={label}>
-                {label}: {total} req
-              </span>
-            ))}
-          </div>
+        {probes.length > 0 && (
+          <>
+            <div className="az-bars">
+              <div className="az-bar-card">
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.84rem", marginBottom: 6 }}>
+                  <span className="mono">us-east-2a (ec2-web-1)</span>
+                  <span className="mono" style={{ color: "var(--accent)" }}>
+                    {azACount} / {probes.length} ({Math.round((azACount / totalProbes) * 100)}%)
+                  </span>
+                </div>
+                <div className="battery-bar">
+                  <div
+                    className="battery-fill"
+                    style={{ width: `${(azACount / totalProbes) * 100}%`, background: "var(--accent)" }}
+                  />
+                </div>
+              </div>
+
+              <div className="az-bar-card">
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.84rem", marginBottom: 6 }}>
+                  <span className="mono">us-east-2b (ec2-web-2)</span>
+                  <span className="mono" style={{ color: "var(--emerald)" }}>
+                    {azBCount} / {probes.length} ({Math.round((azBCount / totalProbes) * 100)}%)
+                  </span>
+                </div>
+                <div className="battery-bar">
+                  <div
+                    className="battery-fill"
+                    style={{ width: `${(azBCount / totalProbes) * 100}%`, background: "var(--emerald)" }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="probe-log">
+              {probes.map((p) => (
+                <div key={p.seq} className="probe-chip">
+                  <span className="mono" style={{ fontWeight: 800, color: p.az?.endsWith("a") ? "var(--accent)" : "var(--emerald)" }}>
+                    #{p.seq} · {p.node}
+                  </span>
+                  <span className="mono" style={{ color: "var(--text-muted)" }}>
+                    {p.az} · {p.ms} ms
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
         )}
+      </section>
 
-        <div className="lb-log">
-          {logs.length === 0
-            ? "Presiona «Probar 6 peticiones al ALB» para auditar el balanceo Multi-AZ en vivo."
-            : logs
-                .map((row) =>
-                  row.ok
-                    ? `[#${row.index}] HTTP 200 -> Nodo: ${row.node} | AZ: ${row.az} | Contenedor: ${row.container} | v${row.version}`
-                    : `[#${row.index}] ERROR -> ${row.error}`
-                )
-                .join("\n")}
+      {/* Hardening & Architecture Compliance */}
+      <section className="card">
+        <div className="card-head">
+          <h2 className="card-title">
+            <Shield size={18} color="var(--emerald)" />
+            <span>Controles de Hardening Linux, Red y Contenedor</span>
+          </h2>
+          <span className="badge badge-indigo">Ansible Idempotente</span>
         </div>
 
-        <div className="panel-header" style={{ marginTop: "18px", marginBottom: "6px" }}>
-          <h3 className="panel-title">
-            <ShieldCheck size={17} />
-            <span>Postura de Seguridad Aplicada (Terraform + Ansible)</span>
-          </h3>
+        <div className="fleet-grid">
+          {[
+            {
+              title: "Aislamiento de Red (AWS SG + UFW)",
+              desc: "El puerto 8000 solo acepta tráfico desde el Security Group del ALB y la CIDR interna de la VPC. Acceso directo externo bloqueado.",
+            },
+            {
+              title: "Hardening SSH + Fail2ban",
+              desc: "PermitRootLogin no, PasswordAuthentication no, SSH restringido a IP administrativa /32 y jail sshd de Fail2ban activo.",
+            },
+            {
+              title: "Contenedor Endurecido (No-Root)",
+              desc: "Build multi-stage Node 22 → Python 3.12-slim ejecutado como appuser (UID 10001), cap_drop ALL y no-new-privileges.",
+            },
+          ].map((item) => (
+            <div key={item.title} className="az-bar-card">
+              <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: "0.88rem", marginBottom: 6 }}>
+                <CheckCircle2 size={16} color="var(--emerald)" />
+                <span>{item.title}</span>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                {item.desc}
+              </p>
+            </div>
+          ))}
         </div>
 
-        <div className="security-grid">
-          <div className="sec-card">
-            <strong>Security Groups Encadenados</strong>
-            Puerto 8000 en EC2 accesible únicamente desde el Security Group del ALB; SSH restringido a /32.
-          </div>
-          <div className="sec-card">
-            <strong>Hardening Linux (SSH + UFW + Fail2ban)</strong>
-            Sin root ni contraseñas en OpenSSH (sshd -t), firewall UFW denegando por defecto y jail sshd activa.
-          </div>
-          <div className="sec-card">
-            <strong>Docker Multi-Stage Endurecido</strong>
-            Usuario no-root appuser (UID 10001), cap_drop ALL, no-new-privileges y reinicio unless-stopped.
-          </div>
-          <div className="sec-card">
-            <strong>IAM Mínimo Privilegio + IMDSv2</strong>
-            Rol SSM + DescribeTags sin permisos de administrador, IMDSv2 obligatorio y volúmenes EBS cifrados.
-          </div>
+        <div
+          style={{
+            marginTop: 14,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: "0.78rem",
+            color: "var(--text-muted)",
+          }}
+        >
+          <Lock size={14} />
+          <span>
+            Provisionado con Terraform (29 recursos en AWS us-east-2) · Volúmenes EBS GP3 cifrados · IMDSv2 obligatorio.
+          </span>
         </div>
       </section>
     </div>

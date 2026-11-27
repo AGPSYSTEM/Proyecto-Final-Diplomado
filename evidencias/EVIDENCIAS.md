@@ -149,33 +149,29 @@ ec2-web-2                  : ok=23   changed=0    unreachable=0    failed=0    s
 
 ---
 
-## 3. Evidencia de Docker multi-stage en ambas instancias EC2 (`v3.0.0` · EGG·OS Robotics Lab: React 19 + Three.js + MediaPipe + Flask)
+## 3. Evidencia de Docker multi-stage en ambas instancias EC2 (`v4.0.0` · AeroPulse Autonomous Logistics: React 19 + Flask + SQLite WAL)
 
-Imagen multi-stage construida (`node:22-alpine` → `python:3.12-slim`, `esumer-opshub:3.0.0`, sin Node.js en runtime), contenedores en estado `(healthy)`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
-
-```text
-$ docker inspect (resumen de seguridad y reinicio en ambos nodos)
-ec2-web-1: Image: esumer-opshub:3.0.0 | Restart: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
-ec2-web-2: Image: esumer-opshub:3.0.0 | Restart: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
-```
-
-Verificación de idempotencia tras el despliegue de `v3.0.0`:
+Imagen multi-stage construida (`node:22-alpine` → `python:3.12-slim`, `esumer-opshub:4.0.0`, sin Node.js en runtime), contenedores en estado `(healthy)`, base de datos **SQLite 3 en modo WAL** en `/data/aeropulse.db`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
 
 ```text
-PLAY RECAP (2.ª ejecución v3.0.0) **********************************************
+$ ansible-playbook site.yml (1.ª ejecución despliegue v4.0.0)
+PLAY RECAP *********************************************************************
+ec2-web-1                  : ok=25   changed=5    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+ec2-web-2                  : ok=25   changed=5    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+
+$ ansible-playbook site.yml (2.ª ejecución — prueba de idempotencia v4.0.0)
+PLAY RECAP *********************************************************************
 ec2-web-1                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ec2-web-2                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ```
 
-Verificación de assets estáticos compilados por Vite (`index.html`, `.css` y `.js` separados), `/health` v3.0.0 y APIs de robótica detrás del ALB:
+Verificación en vivo de `/health` y `/api/quote` de **AeroPulse v4.0.0** detrás del Application Load Balancer (alternando `us-east-2a` y `us-east-2b`):
 
 ```text
-CSS (/assets/index-Pfk6TiL2.css): HTTP 200
-JS  (/assets/index-5p3roQ2I.js):  HTTP 200
-V3 Health #1 | HTTP 200 | {"availability_zone":"us-east-2b","container_id":"4fee06830da5","node":"ec2-web-2","service":"EGG·OS Robotics Lab","status":"healthy","version":"3.0.0"}
-V3 Health #2 | HTTP 200 | {"availability_zone":"us-east-2a","container_id":"6089113becbc","node":"ec2-web-1","service":"EGG·OS Robotics Lab","status":"healthy","version":"3.0.0"}
-ROBOTS API: node=ec2-web-2 az=us-east-2b count=3 codes=['FRK-01', 'RBY-12', 'EGG-X9']
-DIAG API:   node=ec2-web-1 az=us-east-2a count=3
+{"app_name":"AeroPulse Autonomous Logistics","app_version":"4.0.0","availability_zone":"us-east-2b","db_engine":"sqlite-wal","environment":"production","node":"ec2-web-2","status":"healthy"}
+{"app_name":"AeroPulse Autonomous Logistics","app_version":"4.0.0","availability_zone":"us-east-2a","db_engine":"sqlite-wal","environment":"production","node":"ec2-web-1","status":"healthy"}
+{"app_name":"AeroPulse Autonomous Logistics","app_version":"4.0.0","availability_zone":"us-east-2b","db_engine":"sqlite-wal","environment":"production","node":"ec2-web-2","status":"healthy"}
+{"app_name":"AeroPulse Autonomous Logistics","app_version":"4.0.0","availability_zone":"us-east-2a","db_engine":"sqlite-wal","environment":"production","node":"ec2-web-1","status":"healthy"}
 ```
 
 ---
@@ -222,15 +218,19 @@ POST /api/incidents -> HTTP 201 Created
 {"incident":{"id":4,"service":"esumer-opshub","severity":"Media","status":"Abierto","title":"Prueba funcional POST tras ALB"},"served_by":{"availability_zone":"us-east-2b","node":"ec2-web-2"}}
 ```
 
-### 4.4 Capturas reales del portal web accediendo a la dirección del ALB
+### 4.4 Capturas reales del portal web **AeroPulse v4.0.0** accediendo a la dirección del ALB
 
-- **Respuesta desde `ec2-web-1` (`us-east-2a`):**
+- **Mapa Aéreo Autónomo en Vivo (Modo Claro):**
 
-![Portal ESUMER OpsHub en us-east-2a](portal-alb-az-a.png)
+![AeroPulse Mapa Aéreo en Vivo](portal-alb-az-a.png)
 
-- **Respuesta desde `ec2-web-2` (`us-east-2b`):**
+- **Observabilidad Cloud AWS Multi-AZ (Modo Oscuro · 50% `us-east-2a` / 50% `us-east-2b`):**
 
-![Portal ESUMER OpsHub en us-east-2b](portal-alb-az-b.png)
+![AeroPulse Cloud AWS Multi-AZ Modo Oscuro](portal-alb-az-b.png)
+
+- **Guía Aérea Digital con Código QR Real Escaneable:**
+
+![AeroPulse Guía Aérea Digital QR](aeropulse-guia-qr.png)
 
 ---
 

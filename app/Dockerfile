@@ -1,5 +1,5 @@
 # =============================================================================
-# Stage 1: Compilación del frontend React 19 + Vite + Three.js + MediaPipe
+# Stage 1: Compilación del frontend React 19 + Vite (AeroPulse Autonomous Logistics)
 # =============================================================================
 FROM node:22-alpine AS frontend-builder
 
@@ -15,14 +15,14 @@ COPY frontend/src ./src
 RUN npm run build
 
 # =============================================================================
-# Stage 2: Runtime endurecido Python + Flask + Gunicorn (sin Node ni root)
+# Stage 2: Runtime endurecido Python + Flask + SQLite WAL + Gunicorn (no-root)
 # =============================================================================
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_PORT=8000 \
-    DATA_FILE=/data/robotics_lab.json
+    DB_PATH=/data/aeropulse.db
 
 WORKDIR /app
 

@@ -1,0 +1,98 @@
+/* ==========================================================================
+   AeroPulse Design Tokens — Modo Dual Claro (default) y Oscuro Ejecutivo
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --bg-elevated: #ffffff;
+  --bg-nav: rgba(255, 255, 255, 0.86);
+  --bg-hero-grad: radial-gradient(circle at 12% 10%, rgba(79, 70, 229, 0.08), transparent 42%),
+    radial-gradient(circle at 88% 15%, rgba(16, 185, 129, 0.07), transparent 40%);
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-on-accent: #ffffff;
+
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-ring: rgba(79, 70, 229, 0.25);
+
+  --emerald: #059669;
+  --emerald-soft: rgba(5, 150, 105, 0.11);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --rose: #e11d48;
+  --rose-soft: rgba(225, 29, 72, 0.1);
+  --sky: #0284c7;
+  --sky-soft: rgba(2, 132, 199, 0.11);
+
+  --map-bg: #eef2f7;
+  --map-grid: rgba(15, 23, 42, 0.055);
+  --map-contour: rgba(100, 116, 139, 0.16);
+  --map-river: rgba(56, 189, 248, 0.3);
+  --map-road: rgba(148, 163, 184, 0.42);
+  --map-hud: rgba(255, 255, 255, 0.92);
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 20px 40px -12px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #090e1a;
+  --bg-surface: #111827;
+  --bg-subtle: #182234;
+  --bg-elevated: #141d2e;
+  --bg-nav: rgba(9, 14, 26, 0.84);
+  --bg-hero-grad: radial-gradient(circle at 12% 10%, rgba(99, 102, 241, 0.16), transparent 44%),
+    radial-gradient(circle at 88% 15%, rgba(16, 185, 129, 0.12), transparent 42%);
+
+  --border-subtle: #1f2a3d;
+  --border-strong: #334155;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-on-accent: #ffffff;
+
+  --accent: #6366f1;
+  --accent-hover: #818cf8;
+  --accent-soft: rgba(99, 102, 241, 0.18);
+  --accent-ring: rgba(129, 140, 248, 0.35);
+
+  --emerald: #10b981;
+  --emerald-soft: rgba(16, 185, 129, 0.16);
+  --amber: #f59e0b;
+  --amber-soft: rgba(245, 158, 11, 0.16);
+  --rose: #fb7185;
+  --rose-soft: rgba(251, 113, 133, 0.16);
+  --sky: #38bdf8;
+  --sky-soft: rgba(56, 189, 248, 0.16);
+
+  --map-bg: #0c1424;
+  --map-grid: rgba(148, 163, 184, 0.07);
+  --map-contour: rgba(148, 163, 184, 0.12);
+  --map-river: rgba(56, 189, 248, 0.22);
+  --map-road: rgba(71, 85, 105, 0.45);
+  --map-hud: rgba(17, 24, 39, 0.9);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+}

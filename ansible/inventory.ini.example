@@ -12,7 +12,7 @@ ec2-web-2 ansible_host=203.0.113.22 node_az=us-east-2b
 [web_nodes:vars]
 admin_ssh_cidr=203.0.113.10/32
 vpc_cidr=10.20.0.0/16
-app_name=EGG·OS Robotics Lab
+app_name=AeroPulse Autonomous Logistics
 app_env=production
-app_version=3.0.0
+app_version=4.0.0
 app_port=8000

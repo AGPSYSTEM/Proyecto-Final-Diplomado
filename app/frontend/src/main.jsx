@@ -1,10 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./styles/variables.css";
-import "./styles/global.css";
-import "./styles/hud.css";
-import "./styles/panels.css";
-import App from "./App";
+import "./styles/tokens.css";
+import "./styles/base.css";
+import "./styles/airspace.css";
+import App from "./App.jsx";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

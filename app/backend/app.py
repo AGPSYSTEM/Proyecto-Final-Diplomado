@@ -1,424 +1,981 @@
-import copy
+"""AeroPulse Autonomous Logistics — Backend API (Flask + SQLite WAL + Gunicorn)."""
+
+from __future__ import annotations
+
 import json
+import math
 import os
+import random
+import secrets
 import socket
-import threading
+import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+
 from flask import Flask, jsonify, request, send_from_directory
 
 BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = Path(os.getenv("STATIC_DIR", str(BASE_DIR / "static")))
+APP_NAME = os.getenv("APP_NAME", "AeroPulse Autonomous Logistics")
+APP_ENV = os.getenv("APP_ENV", "production")
+APP_VERSION = os.getenv("APP_VERSION", "4.0.0")
+NODE_NAME = os.getenv("NODE_NAME", socket.gethostname())
+NODE_AZ = os.getenv("NODE_AZ", "local-dev")
+DB_PATH = Path(os.getenv("DB_PATH", "/data/aeropulse.db"))
+START_TIME = time.monotonic()
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
 
-START_TIME = time.time()
-APP_NAME = os.getenv("APP_NAME", "EGG·OS Robotics Lab")
-APP_ENV = os.getenv("APP_ENV", "production")
-APP_VERSION = os.getenv("APP_VERSION", "3.0.0")
-NODE_NAME = os.getenv("NODE_NAME", socket.gethostname())
-NODE_AZ = os.getenv("NODE_AZ", "local-az")
-CONTAINER_ID = socket.gethostname()
-DATA_FILE = Path(os.getenv("DATA_FILE", "/data/robotics_lab.json"))
-
-_lock = threading.Lock()
-
-DEFAULT_MODULES = {
-    "neural_core": {
-        "name": "Núcleo Neural AI",
-        "code": "NC-900",
-        "status": "Óptimo",
-        "power": 94,
-        "temp_c": 36.4,
-        "integrity": 99,
-        "description": "Procesador cognitivo cuántico con red sináptica adaptable y síntesis emocional.",
-    },
-    "optical_array": {
-        "name": "Matriz de Visión Óptica",
-        "code": "OPT-4K",
-        "status": "Óptimo",
-        "power": 88,
-        "temp_c": 33.1,
-        "integrity": 98,
-        "description": "Sensores biométricos de reconocimiento gestual, profundidad estereoscópica y seguimiento ocular.",
-    },
-    "chassis_frame": {
-        "name": "Chasis Bio-Mecánico",
-        "code": "TIT-X2",
-        "status": "Óptimo",
-        "power": 82,
-        "temp_c": 31.0,
-        "integrity": 100,
-        "description": "Exoesqueleto ligero en aleación titanio-grafeno con dispersión térmica holográfica.",
-    },
-    "fusion_cell": {
-        "name": "Batería de Fusión",
-        "code": "FUS-08",
-        "status": "Óptimo",
-        "power": 96,
-        "temp_c": 39.2,
-        "integrity": 97,
-        "description": "Celda energética de ciclo continuo con balanceo inteligente de carga y protección térmica.",
-    },
-    "motor_actuators": {
-        "name": "Actuadores Motrices",
-        "code": "SRV-12",
-        "status": "Calibrando",
-        "power": 79,
-        "temp_c": 35.8,
-        "integrity": 95,
-        "description": "Servomotores de precisión submilimétrica en extremidades superiores y articulaciones.",
-    },
-    "cloud_uplink": {
-        "name": "Enlace Cloud AWS Multi-AZ",
-        "code": "ALB-HA",
-        "status": "Óptimo",
-        "power": 100,
-        "temp_c": 29.5,
-        "integrity": 100,
-        "description": "Telemetría redundante detrás del Application Load Balancer en us-east-2a y us-east-2b.",
-    },
+STATUS_FLOW = ["created", "boarding", "in_flight", "landing", "delivered"]
+STATUS_PROGRESS = {
+    "created": 10,
+    "boarding": 28,
+    "in_flight": 62,
+    "landing": 88,
+    "delivered": 100,
+    "cancelled": 0,
 }
 
-DEFAULT_STATE = {
-    "robots": [
-        {
-            "id": 1,
-            "code": "FRK-01",
-            "name": "Franky Andrade",
-            "generation": "Gen-IV Bio-Androide",
-            "role": "Asistente Cognitivo & Emocional",
-            "status": "Operativo",
-            "holo_color": "#00f0ff",
-            "energy": 96,
-            "created_at": "2026-11-26T22:00:00Z",
-            "modules": copy.deepcopy(DEFAULT_MODULES),
-        },
-        {
-            "id": 2,
-            "code": "RBY-12",
-            "name": "Roby Mejía",
-            "generation": "Gen-III Prototipo Velocidad",
-            "role": "Exploración Autónoma & Telemetría",
-            "status": "En calibración",
-            "holo_color": "#38bdf8",
-            "energy": 84,
-            "created_at": "2026-11-26T22:20:00Z",
-            "modules": copy.deepcopy(DEFAULT_MODULES),
-        },
-        {
-            "id": 3,
-            "code": "EGG-X9",
-            "name": "Aura Sentinel",
-            "generation": "Gen-V Laboratorio EGG",
-            "role": "Seguridad Perimetral & Hardening Cloud",
-            "status": "Operativo",
-            "holo_color": "#10b981",
-            "energy": 92,
-            "created_at": "2026-11-26T22:45:00Z",
-            "modules": copy.deepcopy(DEFAULT_MODULES),
-        },
-    ],
-    "diagnostics": [
-        {
-            "id": 1,
-            "title": "Sincronización holográfica Multi-AZ validada",
-            "robot_code": "FRK-01",
-            "module": "Enlace Cloud AWS Multi-AZ",
-            "severity": "Info",
-            "status": "Resuelto",
-            "description": "Health checks HTTP 200 activos en /health a través del ALB en us-east-2a y us-east-2b.",
-            "created_at": "2026-11-26T22:05:00Z",
-        },
-        {
-            "id": 2,
-            "title": "Calibración de sensores de seguimiento gestual",
-            "robot_code": "FRK-01",
-            "module": "Matriz de Visión Óptica",
-            "severity": "Media",
-            "status": "En progreso",
-            "description": "Ajuste de umbral de pellizco y suavizado de 21 landmarks de mano para manipulación 3D.",
-            "created_at": "2026-11-26T22:30:00Z",
-        },
-        {
-            "id": 3,
-            "title": "Simulación de failover ante pérdida de nodo AZ-a",
-            "robot_code": "EGG-X9",
-            "module": "Enlace Cloud AWS Multi-AZ",
-            "severity": "Crítica",
-            "status": "Abierto",
-            "description": "Verificar continuidad del laboratorio holográfico cuando falla uno de los contenedores EC2.",
-            "created_at": "2026-11-26T22:50:00Z",
-        },
-    ],
+EXTRAS_CATALOG: dict[str, dict[str, Any]] = {
+    "insurance": {"label": "Seguro Carga Premium", "price_cop": 4500},
+    "pin_lock": {"label": "Sellado Biométrico + PIN", "price_cop": 2500},
+    "cold_chain": {"label": "Cadena de Frío 2°C–8°C", "price_cop": 6000},
+    "photo_proof": {"label": "Evidencia Foto Aterrizaje", "price_cop": 2000},
 }
 
+PRIORITY_CONFIG: dict[str, dict[str, Any]] = {
+    "standard": {"label": "Estándar (20–30 min)", "multiplier": 1.0, "speed_factor": 1.0},
+    "express": {"label": "Prioritario (12–18 min)", "multiplier": 1.35, "speed_factor": 1.2},
+    "critical": {"label": "Médico Crítico (<10 min)", "multiplier": 1.65, "speed_factor": 1.35},
+}
 
-def _resolve_store_path() -> Path:
-    try:
-        DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-        return DATA_FILE
-    except OSError:
-        fallback = Path("/tmp/robotics_lab.json")
-        fallback.parent.mkdir(parents=True, exist_ok=True)
-        return fallback
+SEED_HUBS = [
+    {
+        "code": "HUB-POB",
+        "name": "Vertipuerto El Poblado",
+        "zone": "Zona Sur · Distrito Financiero",
+        "address": "Cra. 43A # 7-50, Milla de Oro",
+        "map_x": 62.0,
+        "map_y": 68.0,
+        "pads_total": 6,
+        "pads_active": 5,
+        "wind_kmh": 11.4,
+        "status": "operational",
+    },
+    {
+        "code": "HUB-LAU",
+        "name": "Vertipuerto Laureles",
+        "zone": "Zona Occidente · Residencial",
+        "address": "Av. Nutibara # 74B-28, Segundo Parque",
+        "map_x": 31.0,
+        "map_y": 54.0,
+        "pads_total": 4,
+        "pads_active": 4,
+        "wind_kmh": 9.8,
+        "status": "operational",
+    },
+    {
+        "code": "HUB-CEN",
+        "name": "Vertipuerto Ruta N",
+        "zone": "Distrito de Innovación",
+        "address": "Cl. 67 # 52-20, Complejo Ruta N",
+        "map_x": 52.0,
+        "map_y": 35.0,
+        "pads_total": 8,
+        "pads_active": 7,
+        "wind_kmh": 12.1,
+        "status": "operational",
+    },
+    {
+        "code": "HUB-ENV",
+        "name": "Vertipuerto Envigado",
+        "zone": "Sur Metropolitano",
+        "address": "Cra. 43A # 36 Sur-18, Viva Envigado",
+        "map_x": 56.0,
+        "map_y": 86.0,
+        "pads_total": 5,
+        "pads_active": 5,
+        "wind_kmh": 10.2,
+        "status": "operational",
+    },
+    {
+        "code": "HUB-BEL",
+        "name": "Vertipuerto Bello Norte",
+        "zone": "Corredor Norte Logístico",
+        "address": "Dg. 55 # 37-41, Niquía",
+        "map_x": 64.0,
+        "map_y": 15.0,
+        "pads_total": 4,
+        "pads_active": 4,
+        "wind_kmh": 14.5,
+        "status": "operational",
+    },
+]
+
+SEED_DRONES = [
+    {
+        "id": "DRN-FLC-01",
+        "model": "AeroPulse Falcon-X",
+        "tier": "Express Urbano",
+        "max_payload_kg": 5.0,
+        "range_km": 22.0,
+        "cruise_kmh": 74.0,
+        "thermal_box": 0,
+        "battery_pct": 84,
+        "status": "in_flight",
+        "home_hub": "HUB-CEN",
+        "total_flights": 318,
+        "tagline": "Hexacóptero de fibra de carbono con navegación LiDAR y aterrizaje de precisión.",
+    },
+    {
+        "id": "DRN-MED-02",
+        "model": "AeroPulse MedCryo-2",
+        "tier": "Cadena de Frío",
+        "max_payload_kg": 4.0,
+        "range_km": 26.0,
+        "cruise_kmh": 82.0,
+        "thermal_box": 1,
+        "battery_pct": 76,
+        "status": "in_flight",
+        "home_hub": "HUB-POB",
+        "total_flights": 244,
+        "tagline": "Cámara termoeléctrica activa 2°C–8°C certificada para muestras clínicas y medicamentos.",
+    },
+    {
+        "id": "DRN-CRG-03",
+        "model": "AeroPulse CargoMax-HD",
+        "tier": "Carga Pesada",
+        "max_payload_kg": 12.0,
+        "range_km": 18.0,
+        "cruise_kmh": 60.0,
+        "thermal_box": 0,
+        "battery_pct": 91,
+        "status": "in_flight",
+        "home_hub": "HUB-ENV",
+        "total_flights": 162,
+        "tagline": "Octocóptero industrial de doble redundancia para repuestos técnicos y comercio B2B.",
+    },
+    {
+        "id": "DRN-SWF-04",
+        "model": "AeroPulse SwiftMini-S",
+        "tier": "Ultra Ligero",
+        "max_payload_kg": 2.0,
+        "range_km": 16.0,
+        "cruise_kmh": 86.0,
+        "thermal_box": 0,
+        "battery_pct": 98,
+        "status": "available",
+        "home_hub": "HUB-LAU",
+        "total_flights": 412,
+        "tagline": "Dron silencioso (<54 dB) para entregas exprés de documentos, llaves y electrónica compacta.",
+    },
+    {
+        "id": "DRN-FLC-05",
+        "model": "AeroPulse Falcon-X",
+        "tier": "Express Urbano",
+        "max_payload_kg": 5.0,
+        "range_km": 22.0,
+        "cruise_kmh": 74.0,
+        "thermal_box": 0,
+        "battery_pct": 94,
+        "status": "available",
+        "home_hub": "HUB-POB",
+        "total_flights": 287,
+        "tagline": "Hexacóptero de fibra de carbono con evasión inteligente de obstáculos 360°.",
+    },
+    {
+        "id": "DRN-MED-06",
+        "model": "AeroPulse MedCryo-2",
+        "tier": "Cadena de Frío",
+        "max_payload_kg": 4.0,
+        "range_km": 26.0,
+        "cruise_kmh": 82.0,
+        "thermal_box": 1,
+        "battery_pct": 61,
+        "status": "charging",
+        "home_hub": "HUB-BEL",
+        "total_flights": 195,
+        "tagline": "Módulo criogénico autónomo en estación de carga rápida en Vertipuerto Bello Norte.",
+    },
+]
+
+SEED_SHIPMENTS = [
+    {
+        "tracking_code": "AP-2026-4101",
+        "sender_name": "Laboratorio CliniMed S.A.S.",
+        "recipient_name": "Dra. Camila Restrepo",
+        "recipient_phone": "+57 301 555 0142",
+        "origin_hub": "HUB-POB",
+        "dest_hub": "HUB-LAU",
+        "dest_address": "Clínica Occidente · Helipuerto Nivel 4",
+        "category": "Farmacéutico / Cadena de Frío",
+        "weight_kg": 1.8,
+        "priority": "critical",
+        "extras": ["cold_chain", "pin_lock"],
+        "drone_id": "DRN-MED-02",
+        "status": "in_flight",
+        "progress_pct": 64,
+        "delivery_pin": "8492",
+        "notes": "Muestras biológicas a 4°C. Entrega prioritaria con validación PIN.",
+    },
+    {
+        "tracking_code": "AP-2026-4102",
+        "sender_name": "TechStore Innovación",
+        "recipient_name": "Mateo Arango",
+        "recipient_phone": "+57 314 555 0198",
+        "origin_hub": "HUB-CEN",
+        "dest_hub": "HUB-POB",
+        "dest_address": "Torre Santillana · Piso 12 · Recepción Drone",
+        "category": "E-Commerce / Electrónica",
+        "weight_kg": 2.4,
+        "priority": "express",
+        "extras": ["insurance", "photo_proof"],
+        "drone_id": "DRN-FLC-01",
+        "status": "in_flight",
+        "progress_pct": 42,
+        "delivery_pin": "3174",
+        "notes": "Estación de trabajo portátil con empaque antiestático.",
+    },
+    {
+        "tracking_code": "AP-2026-4103",
+        "sender_name": "InduParts Valle",
+        "recipient_name": "Ing. Sofía Mejía",
+        "recipient_phone": "+57 320 555 0175",
+        "origin_hub": "HUB-ENV",
+        "dest_hub": "HUB-BEL",
+        "dest_address": "Parque Industrial Norte · Bodega 14",
+        "category": "Repuestos Industriales",
+        "weight_kg": 7.6,
+        "priority": "standard",
+        "extras": ["insurance"],
+        "drone_id": "DRN-CRG-03",
+        "status": "in_flight",
+        "progress_pct": 53,
+        "delivery_pin": "6059",
+        "notes": "Válvula servocontrolada para línea automatizada.",
+    },
+    {
+        "tracking_code": "AP-2026-4104",
+        "sender_name": "Notaría 18 Digital",
+        "recipient_name": "Andrés Felipe Giraldo",
+        "recipient_phone": "+57 311 555 0119",
+        "origin_hub": "HUB-LAU",
+        "dest_hub": "HUB-CEN",
+        "dest_address": "Edificio Ruta N · Torre B · Lobby",
+        "category": "Documentos / Express",
+        "weight_kg": 0.4,
+        "priority": "express",
+        "extras": ["pin_lock"],
+        "drone_id": "DRN-SWF-04",
+        "status": "delivered",
+        "progress_pct": 100,
+        "delivery_pin": "2240",
+        "notes": "Contratos apostillados entregados con firma biométrica.",
+    },
+    {
+        "tracking_code": "AP-2026-4105",
+        "sender_name": "Farmacia Vital Express",
+        "recipient_name": "Valeria Ospina",
+        "recipient_phone": "+57 300 555 0183",
+        "origin_hub": "HUB-POB",
+        "dest_hub": "HUB-ENV",
+        "dest_address": "Urbanización Bosques del Sur · Portería",
+        "category": "Farmacéutico / Cadena de Frío",
+        "weight_kg": 1.1,
+        "priority": "express",
+        "extras": ["cold_chain", "photo_proof"],
+        "drone_id": "DRN-FLC-05",
+        "status": "delivered",
+        "progress_pct": 100,
+        "delivery_pin": "9015",
+        "notes": "Entrega completada en 11 minutos sin incidencias.",
+    },
+]
 
 
-STORE_PATH = _resolve_store_path()
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def load_state() -> dict:
-    with _lock:
-        if not STORE_PATH.exists():
-            STORE_PATH.write_text(
-                json.dumps(DEFAULT_STATE, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            return copy.deepcopy(DEFAULT_STATE)
-        try:
-            data = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-            if "robots" not in data or "diagnostics" not in data:
-                return copy.deepcopy(DEFAULT_STATE)
-            return data
-        except (json.JSONDecodeError, OSError):
-            return copy.deepcopy(DEFAULT_STATE)
+def get_db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    return conn
 
 
-def save_state(state: dict) -> None:
-    with _lock:
-        STORE_PATH.write_text(
-            json.dumps(state, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+def compute_distance_km(origin_hub: dict[str, Any], dest_hub: dict[str, Any]) -> float:
+    dx = (float(dest_hub["map_x"]) - float(origin_hub["map_x"])) * 0.24
+    dy = (float(dest_hub["map_y"]) - float(origin_hub["map_y"])) * 0.26
+    dist = math.hypot(dx, dy)
+    return round(max(1.8, dist), 1)
 
 
-def node_metadata() -> dict:
+def calculate_quote(
+    origin_hub: dict[str, Any],
+    dest_hub: dict[str, Any],
+    weight_kg: float,
+    priority: str,
+    extras: list[str],
+    category: str,
+) -> dict[str, Any]:
+    prio = PRIORITY_CONFIG.get(priority, PRIORITY_CONFIG["standard"])
+    distance_km = compute_distance_km(origin_hub, dest_hub)
+    base_cop = 9500
+    distance_cop = round(distance_km * 1450)
+    weight_cop = round(max(0.0, weight_kg - 0.5) * 1900)
+    subtotal_flight = round((base_cop + distance_cop + weight_cop) * prio["multiplier"])
+
+    extras_detail = []
+    extras_total = 0
+    clean_extras = []
+    for key in extras:
+        if key in EXTRAS_CATALOG and key not in clean_extras:
+            clean_extras.append(key)
+            item = EXTRAS_CATALOG[key]
+            extras_detail.append({"key": key, "label": item["label"], "price_cop": item["price_cop"]})
+            extras_total += int(item["price_cop"])
+
+    total_cop = int(round((subtotal_flight + extras_total) / 100.0) * 100)
+    cruise_kmh = 72.0 * prio["speed_factor"]
+    flight_min = (distance_km / cruise_kmh) * 60.0
+    eta_min = max(5, round(flight_min + 4.0))
+    co2_saved_kg = round(distance_km * 0.22 + weight_kg * 0.08, 2)
+    needs_thermal = "cold_chain" in clean_extras or "Frío" in category
+
     return {
-        "service": APP_NAME,
-        "version": APP_VERSION,
-        "environment": APP_ENV,
-        "node": NODE_NAME,
-        "availability_zone": NODE_AZ,
-        "container_id": CONTAINER_ID,
-        "uptime_seconds": int(time.time() - START_TIME),
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "distance_km": distance_km,
+        "eta_min": eta_min,
+        "base_cop": base_cop,
+        "distance_cop": distance_cop,
+        "weight_cop": weight_cop,
+        "priority_label": prio["label"],
+        "priority_multiplier": prio["multiplier"],
+        "subtotal_flight_cop": subtotal_flight,
+        "extras": extras_detail,
+        "extras_total_cop": extras_total,
+        "total_cop": total_cop,
+        "co2_saved_kg": co2_saved_kg,
+        "needs_thermal": needs_thermal,
     }
 
 
-@app.after_request
-def add_security_headers(response):
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    if request.path.startswith("/api/") or request.path == "/health":
-        response.headers["Cache-Control"] = "no-store"
-    return response
+def init_db() -> None:
+    with get_db() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS hubs (
+                code TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                zone TEXT NOT NULL,
+                address TEXT NOT NULL,
+                map_x REAL NOT NULL,
+                map_y REAL NOT NULL,
+                pads_total INTEGER NOT NULL,
+                pads_active INTEGER NOT NULL,
+                wind_kmh REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'operational'
+            );
+
+            CREATE TABLE IF NOT EXISTS drones (
+                id TEXT PRIMARY KEY,
+                model TEXT NOT NULL,
+                tier TEXT NOT NULL,
+                max_payload_kg REAL NOT NULL,
+                range_km REAL NOT NULL,
+                cruise_kmh REAL NOT NULL,
+                thermal_box INTEGER NOT NULL DEFAULT 0,
+                battery_pct INTEGER NOT NULL DEFAULT 100,
+                status TEXT NOT NULL DEFAULT 'available',
+                home_hub TEXT NOT NULL,
+                total_flights INTEGER NOT NULL DEFAULT 0,
+                tagline TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS shipments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tracking_code TEXT UNIQUE NOT NULL,
+                sender_name TEXT NOT NULL,
+                recipient_name TEXT NOT NULL,
+                recipient_phone TEXT NOT NULL,
+                origin_hub TEXT NOT NULL,
+                dest_hub TEXT NOT NULL,
+                dest_address TEXT NOT NULL,
+                category TEXT NOT NULL,
+                weight_kg REAL NOT NULL,
+                priority TEXT NOT NULL,
+                extras_json TEXT NOT NULL DEFAULT '[]',
+                distance_km REAL NOT NULL,
+                eta_min INTEGER NOT NULL,
+                price_cop INTEGER NOT NULL,
+                co2_saved_kg REAL NOT NULL,
+                drone_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'in_flight',
+                progress_pct INTEGER NOT NULL DEFAULT 25,
+                delivery_pin TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                served_by_node TEXT NOT NULL,
+                served_by_az TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+
+        hub_count = conn.execute("SELECT COUNT(*) FROM hubs").fetchone()[0]
+        if hub_count == 0:
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO hubs
+                (code, name, zone, address, map_x, map_y, pads_total, pads_active, wind_kmh, status)
+                VALUES (:code, :name, :zone, :address, :map_x, :map_y, :pads_total, :pads_active, :wind_kmh, :status)
+                """,
+                SEED_HUBS,
+            )
+
+        drone_count = conn.execute("SELECT COUNT(*) FROM drones").fetchone()[0]
+        if drone_count == 0:
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO drones
+                (id, model, tier, max_payload_kg, range_km, cruise_kmh, thermal_box, battery_pct, status, home_hub, total_flights, tagline)
+                VALUES (:id, :model, :tier, :max_payload_kg, :range_km, :cruise_kmh, :thermal_box, :battery_pct, :status, :home_hub, :total_flights, :tagline)
+                """,
+                SEED_DRONES,
+            )
+
+        ship_count = conn.execute("SELECT COUNT(*) FROM shipments").fetchone()[0]
+        if ship_count == 0:
+            hubs_map = {h["code"]: h for h in SEED_HUBS}
+            now = utc_now_iso()
+            for item in SEED_SHIPMENTS:
+                q = calculate_quote(
+                    hubs_map[item["origin_hub"]],
+                    hubs_map[item["dest_hub"]],
+                    item["weight_kg"],
+                    item["priority"],
+                    item["extras"],
+                    item["category"],
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO shipments (
+                        tracking_code, sender_name, recipient_name, recipient_phone,
+                        origin_hub, dest_hub, dest_address, category, weight_kg, priority,
+                        extras_json, distance_km, eta_min, price_cop, co2_saved_kg,
+                        drone_id, status, progress_pct, delivery_pin, notes,
+                        served_by_node, served_by_az, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["tracking_code"],
+                        item["sender_name"],
+                        item["recipient_name"],
+                        item["recipient_phone"],
+                        item["origin_hub"],
+                        item["dest_hub"],
+                        item["dest_address"],
+                        item["category"],
+                        item["weight_kg"],
+                        item["priority"],
+                        json.dumps(item["extras"]),
+                        q["distance_km"],
+                        q["eta_min"],
+                        q["total_cop"],
+                        q["co2_saved_kg"],
+                        item["drone_id"],
+                        item["status"],
+                        item["progress_pct"],
+                        item["delivery_pin"],
+                        item["notes"],
+                        NODE_NAME,
+                        NODE_AZ,
+                        now,
+                        now,
+                    ),
+                )
 
 
-@app.get("/")
-def serve_spa():
-    return send_from_directory(app.static_folder, "index.html")
+def serialize_shipment(row: sqlite3.Row, hubs_by_code: dict[str, dict[str, Any]], drones_by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    data = dict(row)
+    try:
+        extras_keys = json.loads(data.pop("extras_json", "[]"))
+    except json.JSONDecodeError:
+        extras_keys = []
+    data["extras"] = extras_keys
+    data["extras_labels"] = [EXTRAS_CATALOG[k]["label"] for k in extras_keys if k in EXTRAS_CATALOG]
+    origin = hubs_by_code.get(data["origin_hub"])
+    dest = hubs_by_code.get(data["dest_hub"])
+    drone = drones_by_id.get(data["drone_id"])
+    data["origin_hub_name"] = origin["name"] if origin else data["origin_hub"]
+    data["dest_hub_name"] = dest["name"] if dest else data["dest_hub"]
+    data["drone_model"] = drone["model"] if drone else data["drone_id"]
+    data["drone_battery"] = drone["battery_pct"] if drone else 85
+    data["priority_label"] = PRIORITY_CONFIG.get(data["priority"], PRIORITY_CONFIG["standard"])["label"]
+    return data
+
+
+def load_lookup_maps(conn: sqlite3.Connection) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    hubs = {r["code"]: dict(r) for r in conn.execute("SELECT * FROM hubs ORDER BY code").fetchall()}
+    drones = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM drones ORDER BY id").fetchall()}
+    return hubs, drones
+
+
+init_db()
+
+
+# =============================================================================
+# Endpoints de Salud y Telemetría Cloud AWS Multi-AZ
+# =============================================================================
 
 
 @app.get("/health")
 def health():
-    payload = node_metadata()
-    payload["status"] = "healthy"
-    return jsonify(payload), 200
+    with get_db() as conn:
+        conn.execute("SELECT 1").fetchone()
+    return (
+        jsonify(
+            {
+                "status": "healthy",
+                "app_name": APP_NAME,
+                "app_version": APP_VERSION,
+                "environment": APP_ENV,
+                "node": NODE_NAME,
+                "availability_zone": NODE_AZ,
+                "db_engine": "sqlite-wal",
+                "uptime_seconds": round(time.monotonic() - START_TIME, 1),
+                "timestamp": utc_now_iso(),
+            }
+        ),
+        200,
+    )
 
 
 @app.get("/api/info")
 def api_info():
-    return jsonify(node_metadata()), 200
+    with get_db() as conn:
+        total_shipments = conn.execute("SELECT COUNT(*) FROM shipments").fetchone()[0]
+        active_flights = conn.execute(
+            "SELECT COUNT(*) FROM shipments WHERE status IN ('created', 'boarding', 'in_flight', 'landing')"
+        ).fetchone()[0]
+        delivered_count = conn.execute(
+            "SELECT COUNT(*) FROM shipments WHERE status = 'delivered'"
+        ).fetchone()[0]
+        total_drones = conn.execute("SELECT COUNT(*) FROM drones").fetchone()[0]
+        available_drones = conn.execute(
+            "SELECT COUNT(*) FROM drones WHERE status = 'available'"
+        ).fetchone()[0]
+        sums = conn.execute(
+            "SELECT COALESCE(SUM(price_cop), 0) AS rev, COALESCE(SUM(co2_saved_kg), 0) AS co2, COALESCE(AVG(eta_min), 12) AS avg_eta FROM shipments WHERE status != 'cancelled'"
+        ).fetchone()
+
+    return jsonify(
+        {
+            "app_name": APP_NAME,
+            "app_version": APP_VERSION,
+            "environment": APP_ENV,
+            "node": NODE_NAME,
+            "availability_zone": NODE_AZ,
+            "hostname": socket.gethostname(),
+            "db_engine": "SQLite 3 (WAL mode)",
+            "db_path": str(DB_PATH),
+            "uptime_seconds": round(time.monotonic() - START_TIME, 1),
+            "timestamp": utc_now_iso(),
+            "metrics": {
+                "total_shipments": total_shipments,
+                "active_flights": active_flights,
+                "delivered_count": delivered_count,
+                "total_drones": total_drones,
+                "available_drones": available_drones,
+                "revenue_cop": int(sums["rev"]),
+                "co2_saved_kg": round(float(sums["co2"]), 2),
+                "avg_eta_min": round(float(sums["avg_eta"]), 1),
+            },
+        }
+    )
 
 
 # =============================================================================
-# API REST · Prototipos robóticos y calibración de módulos
+# Vertipuertos y Flota Autónoma
 # =============================================================================
-@app.get("/api/robots")
-def list_robots():
-    state = load_state()
-    return jsonify({"served_by": node_metadata(), "robots": state["robots"]}), 200
 
 
-@app.post("/api/robots")
-def create_robot():
-    data = request.get_json(silent=True) or {}
-    name = str(data.get("name", "")).strip()
-    code = str(data.get("code", "")).strip().upper()
-    generation = str(data.get("generation", "Gen-IV Bio-Androide")).strip() or "Gen-IV Bio-Androide"
-    role = str(data.get("role", "Investigación Robótica")).strip() or "Investigación Robótica"
-    holo_color = str(data.get("holo_color", "#00f0ff")).strip()
-
-    if not name or len(name) > 80:
-        return jsonify({"error": "El nombre del prototipo es obligatorio (máx. 80 caracteres)."}), 400
-    if not code or len(code) > 16:
-        return jsonify({"error": "El código del prototipo es obligatorio (máx. 16 caracteres)."}), 400
-    if holo_color not in {"#00f0ff", "#38bdf8", "#10b981", "#a855f7", "#f59e0b"}:
-        holo_color = "#00f0ff"
-
-    state = load_state()
-    next_id = max((r["id"] for r in state["robots"]), default=0) + 1
-    robot = {
-        "id": next_id,
-        "code": code,
-        "name": name,
-        "generation": generation[:60],
-        "role": role[:100],
-        "status": "Operativo",
-        "holo_color": holo_color,
-        "energy": 95,
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "modules": copy.deepcopy(DEFAULT_MODULES),
-    }
-    state["robots"].insert(0, robot)
-    save_state(state)
-    return jsonify({"served_by": node_metadata(), "robot": robot}), 201
+@app.get("/api/hubs")
+def list_hubs():
+    with get_db() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM hubs ORDER BY code").fetchall()]
+    return jsonify({"hubs": rows, "node": NODE_NAME, "availability_zone": NODE_AZ})
 
 
-@app.patch("/api/robots/<int:robot_id>")
-def update_robot(robot_id: int):
-    data = request.get_json(silent=True) or {}
-    state = load_state()
-    for robot in state["robots"]:
-        if robot["id"] == robot_id:
-            if "status" in data and data["status"] in {"Operativo", "En calibración", "Mantenimiento"}:
-                robot["status"] = data["status"]
-            if "energy" in data:
-                try:
-                    robot["energy"] = max(0, min(100, int(data["energy"])))
-                except (TypeError, ValueError):
-                    pass
-            if "holo_color" in data and data["holo_color"] in {"#00f0ff", "#38bdf8", "#10b981", "#a855f7", "#f59e0b"}:
-                robot["holo_color"] = data["holo_color"]
-            save_state(state)
-            return jsonify({"served_by": node_metadata(), "robot": robot}), 200
-    return jsonify({"error": "Prototipo no encontrado."}), 404
+@app.get("/api/drones")
+def list_drones():
+    with get_db() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM drones ORDER BY status, id").fetchall()]
+    for r in rows:
+        r["thermal_box"] = bool(r["thermal_box"])
+    return jsonify({"drones": rows, "node": NODE_NAME, "availability_zone": NODE_AZ})
 
 
-@app.patch("/api/robots/<int:robot_id>/modules/<string:module_key>")
-def calibrate_module(robot_id: int, module_key: str):
-    data = request.get_json(silent=True) or {}
-    state = load_state()
-    for robot in state["robots"]:
-        if robot["id"] == robot_id:
-            module = robot.get("modules", {}).get(module_key)
-            if not module:
-                return jsonify({"error": "Módulo no encontrado."}), 404
-            if "power" in data:
-                try:
-                    module["power"] = max(10, min(100, int(data["power"])))
-                except (TypeError, ValueError):
-                    pass
-            if "status" in data and data["status"] in {"Óptimo", "Calibrando", "Alerta"}:
-                module["status"] = data["status"]
-            if data.get("auto_optimize"):
-                module["power"] = 98
-                module["integrity"] = 100
-                module["status"] = "Óptimo"
-                module["temp_c"] = round(max(28.0, float(module.get("temp_c", 34.0)) - 1.2), 1)
-            # Recalcular energía promedio del prototipo
-            powers = [m["power"] for m in robot["modules"].values()]
-            robot["energy"] = int(sum(powers) / max(1, len(powers)))
-            save_state(state)
-            return jsonify({"served_by": node_metadata(), "robot": robot, "module": module}), 200
-    return jsonify({"error": "Prototipo no encontrado."}), 404
+@app.post("/api/drones")
+def create_drone():
+    payload = request.get_json(silent=True) or {}
+    model = str(payload.get("model", "")).strip() or "AeroPulse Falcon-X"
+    tier = str(payload.get("tier", "")).strip() or "Express Urbano"
+    home_hub = str(payload.get("home_hub", "HUB-CEN")).strip()
+    max_payload = float(payload.get("max_payload_kg", 5.0))
+    range_km = float(payload.get("range_km", 22.0))
+    cruise_kmh = float(payload.get("cruise_kmh", 75.0))
+    thermal_box = 1 if payload.get("thermal_box") else 0
+    tagline = str(payload.get("tagline", "")).strip() or "Unidad autónoma incorporada a la red metropolitana AeroPulse."
+
+    prefix = "MED" if thermal_box else ("CRG" if max_payload >= 8 else "FLC")
+    drone_id = f"DRN-{prefix}-{random.randint(10, 99)}"
+
+    with get_db() as conn:
+        existing = conn.execute("SELECT 1 FROM drones WHERE id = ?", (drone_id,)).fetchone()
+        if existing:
+            drone_id = f"DRN-{prefix}-{secrets.token_hex(2).upper()}"
+        conn.execute(
+            """
+            INSERT INTO drones (id, model, tier, max_payload_kg, range_km, cruise_kmh, thermal_box, battery_pct, status, home_hub, total_flights, tagline)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 100, 'available', ?, 0, ?)
+            """,
+            (drone_id, model, tier, max_payload, range_km, cruise_kmh, thermal_box, home_hub, tagline),
+        )
+        row = dict(conn.execute("SELECT * FROM drones WHERE id = ?", (drone_id,)).fetchone())
+
+    row["thermal_box"] = bool(row["thermal_box"])
+    return jsonify({"drone": row, "node": NODE_NAME, "availability_zone": NODE_AZ}), 201
 
 
-@app.delete("/api/robots/<int:robot_id>")
-def delete_robot(robot_id: int):
-    state = load_state()
-    if len(state["robots"]) <= 1:
-        return jsonify({"error": "Debe permanecer al menos un prototipo activo en el laboratorio."}), 400
-    filtered = [r for r in state["robots"] if r["id"] != robot_id]
-    if len(filtered) == len(state["robots"]):
-        return jsonify({"error": "Prototipo no encontrado."}), 404
-    state["robots"] = filtered
-    save_state(state)
-    return jsonify({"served_by": node_metadata(), "deleted_id": robot_id}), 200
+@app.patch("/api/drones/<drone_id>")
+def update_drone(drone_id: str):
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM drones WHERE id = ?", (drone_id,)).fetchone()
+        if not row:
+            return jsonify({"error": "Dron no encontrado"}), 404
+
+        new_battery = int(row["battery_pct"])
+        new_status = str(row["status"])
+
+        if action == "recharge":
+            new_battery = 100
+            if new_status in ("charging", "maintenance"):
+                new_status = "available"
+        elif action == "toggle_maintenance":
+            if new_status == "in_flight":
+                return jsonify({"error": "No se puede poner en mantenimiento un dron actualmente en vuelo"}), 409
+            new_status = "available" if new_status == "maintenance" else "maintenance"
+        else:
+            if "battery_pct" in payload:
+                new_battery = max(5, min(100, int(payload["battery_pct"])))
+            if "status" in payload and payload["status"] in ("available", "in_flight", "charging", "maintenance"):
+                new_status = str(payload["status"])
+
+        conn.execute(
+            "UPDATE drones SET battery_pct = ?, status = ? WHERE id = ?",
+            (new_battery, new_status, drone_id),
+        )
+        updated = dict(conn.execute("SELECT * FROM drones WHERE id = ?", (drone_id,)).fetchone())
+
+    updated["thermal_box"] = bool(updated["thermal_box"])
+    return jsonify({"drone": updated, "node": NODE_NAME, "availability_zone": NODE_AZ})
 
 
 # =============================================================================
-# API REST · Diagnósticos y Telemetría (con alias /api/incidents compatible)
+# Cotizador Dinámico y Gestión de Envíos
 # =============================================================================
-@app.get("/api/diagnostics")
-@app.get("/api/incidents")
-def list_diagnostics():
-    state = load_state()
-    return jsonify({"served_by": node_metadata(), "diagnostics": state["diagnostics"], "incidents": state["diagnostics"]}), 200
 
 
-@app.post("/api/diagnostics")
-@app.post("/api/incidents")
-def create_diagnostic():
-    data = request.get_json(silent=True) or {}
-    title = str(data.get("title", "")).strip()
-    robot_code = str(data.get("robot_code", "FRK-01")).strip().upper() or "FRK-01"
-    module = str(data.get("module", data.get("service", "Núcleo Neural AI"))).strip() or "Núcleo Neural AI"
-    severity = str(data.get("severity", "Media")).strip()
-    description = str(data.get("description", "")).strip()
+@app.post("/api/quote")
+def quote_shipment():
+    payload = request.get_json(silent=True) or {}
+    origin_code = str(payload.get("origin_hub", "HUB-CEN")).strip()
+    dest_code = str(payload.get("dest_hub", "HUB-POB")).strip()
+    weight_kg = max(0.1, min(12.0, float(payload.get("weight_kg", 1.5))))
+    priority = str(payload.get("priority", "express")).strip()
+    category = str(payload.get("category", "E-Commerce / Electrónica")).strip()
+    extras = payload.get("extras") if isinstance(payload.get("extras"), list) else []
 
-    if not title or len(title) > 120:
-        return jsonify({"error": "El título del diagnóstico es obligatorio (máx. 120 caracteres)."}), 400
-    if severity not in {"Crítica", "Alta", "Media", "Baja", "Info"}:
-        severity = "Media"
+    if origin_code == dest_code:
+        return jsonify({"error": "El vertipuerto de origen y destino deben ser diferentes"}), 400
 
-    state = load_state()
-    next_id = max((d["id"] for d in state["diagnostics"]), default=0) + 1
-    item = {
-        "id": next_id,
-        "title": title,
-        "robot_code": robot_code[:16],
-        "module": module[:60],
-        "severity": severity,
-        "status": "Abierto",
-        "description": description[:400],
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    state["diagnostics"].insert(0, item)
-    save_state(state)
-    return jsonify({"served_by": node_metadata(), "diagnostic": item, "incident": item}), 201
+    with get_db() as conn:
+        hubs, drones = load_lookup_maps(conn)
+        if origin_code not in hubs or dest_code not in hubs:
+            return jsonify({"error": "Vertipuerto no reconocido"}), 400
 
+        quote = calculate_quote(hubs[origin_code], hubs[dest_code], weight_kg, priority, extras, category)
+        compatible = []
+        for d in drones.values():
+            if d["max_payload_kg"] >= weight_kg and d["status"] != "maintenance":
+                if quote["needs_thermal"] and not d["thermal_box"]:
+                    continue
+                compatible.append({**d, "thermal_box": bool(d["thermal_box"])})
 
-@app.patch("/api/diagnostics/<int:diag_id>")
-@app.patch("/api/incidents/<int:diag_id>")
-def update_diagnostic(diag_id: int):
-    data = request.get_json(silent=True) or {}
-    new_status = str(data.get("status", "")).strip()
-    if new_status not in {"Abierto", "En progreso", "Resuelto"}:
-        return jsonify({"error": "Estado inválido."}), 400
+        # Fallback si no hay dron térmico libre: incluir drones por peso con módulo térmico acoplable
+        if not compatible:
+            compatible = [
+                {**d, "thermal_box": bool(d["thermal_box"])}
+                for d in drones.values()
+                if d["max_payload_kg"] >= weight_kg and d["status"] != "maintenance"
+            ]
 
-    state = load_state()
-    for item in state["diagnostics"]:
-        if item["id"] == diag_id:
-            item["status"] = new_status
-            save_state(state)
-            return jsonify({"served_by": node_metadata(), "diagnostic": item, "incident": item}), 200
-    return jsonify({"error": "Registro no encontrado."}), 404
+        compatible.sort(key=lambda d: (0 if d["status"] == "available" else 1, -d["battery_pct"]))
+
+    return jsonify(
+        {
+            "quote": quote,
+            "compatible_drones": compatible,
+            "extras_catalog": EXTRAS_CATALOG,
+            "node": NODE_NAME,
+            "availability_zone": NODE_AZ,
+        }
+    )
 
 
-@app.delete("/api/diagnostics/<int:diag_id>")
-@app.delete("/api/incidents/<int:diag_id>")
-def delete_diagnostic(diag_id: int):
-    state = load_state()
-    filtered = [d for d in state["diagnostics"] if d["id"] != diag_id]
-    if len(filtered) == len(state["diagnostics"]):
-        return jsonify({"error": "Registro no encontrado."}), 404
-    state["diagnostics"] = filtered
-    save_state(state)
-    return jsonify({"served_by": node_metadata(), "deleted_id": diag_id}), 200
+@app.get("/api/shipments")
+def list_shipments():
+    status_filter = request.args.get("status", "").strip().lower()
+    query = request.args.get("q", "").strip().lower()
+
+    with get_db() as conn:
+        hubs, drones = load_lookup_maps(conn)
+        rows = conn.execute("SELECT * FROM shipments ORDER BY id DESC").fetchall()
+
+    items = [serialize_shipment(r, hubs, drones) for r in rows]
+    if status_filter and status_filter != "all":
+        if status_filter == "active":
+            items = [s for s in items if s["status"] in ("created", "boarding", "in_flight", "landing")]
+        else:
+            items = [s for s in items if s["status"] == status_filter]
+    if query:
+        items = [
+            s
+            for s in items
+            if query in s["tracking_code"].lower()
+            or query in s["recipient_name"].lower()
+            or query in s["sender_name"].lower()
+            or query in s["dest_address"].lower()
+            or query in s["category"].lower()
+        ]
+
+    return jsonify({"shipments": items, "count": len(items), "node": NODE_NAME, "availability_zone": NODE_AZ})
 
 
-@app.errorhandler(404)
-def handle_404(_error):
-    if request.path.startswith("/api/"):
-        return jsonify({"error": "Ruta de API no encontrada."}), 404
-    index_file = STATIC_DIR / "index.html"
-    if index_file.exists():
-        return send_from_directory(app.static_folder, "index.html")
-    return jsonify({"error": "Frontend no compilado."}), 404
+@app.get("/api/shipments/<tracking_code>")
+def get_shipment(tracking_code: str):
+    code = tracking_code.strip().upper()
+    with get_db() as conn:
+        hubs, drones = load_lookup_maps(conn)
+        row = conn.execute(
+            "SELECT * FROM shipments WHERE UPPER(tracking_code) = ? OR CAST(id AS TEXT) = ?",
+            (code, code),
+        ).fetchone()
+        if not row:
+            return jsonify({"error": f"No existe ningún envío con la guía {tracking_code}"}), 404
+        shipment = serialize_shipment(row, hubs, drones)
+    return jsonify({"shipment": shipment, "node": NODE_NAME, "availability_zone": NODE_AZ})
+
+
+@app.post("/api/shipments")
+def create_shipment():
+    payload = request.get_json(silent=True) or {}
+    sender_name = str(payload.get("sender_name", "")).strip() or "Cliente Corporativo AeroPulse"
+    recipient_name = str(payload.get("recipient_name", "")).strip()
+    recipient_phone = str(payload.get("recipient_phone", "")).strip() or "+57 300 555 0100"
+    origin_code = str(payload.get("origin_hub", "HUB-CEN")).strip()
+    dest_code = str(payload.get("dest_hub", "HUB-POB")).strip()
+    dest_address = str(payload.get("dest_address", "")).strip()
+    category = str(payload.get("category", "E-Commerce / Electrónica")).strip()
+    priority = str(payload.get("priority", "express")).strip()
+    weight_kg = max(0.1, min(12.0, float(payload.get("weight_kg", 1.5))))
+    extras = payload.get("extras") if isinstance(payload.get("extras"), list) else []
+    requested_drone = str(payload.get("drone_id", "")).strip()
+    notes = str(payload.get("notes", "")).strip()
+
+    if not recipient_name or not dest_address:
+        return jsonify({"error": "Debes indicar el nombre del destinatario y la dirección de aterrizaje"}), 400
+    if origin_code == dest_code:
+        return jsonify({"error": "El origen y destino deben ser vertipuertos diferentes"}), 400
+
+    with get_db() as conn:
+        hubs, drones = load_lookup_maps(conn)
+        if origin_code not in hubs or dest_code not in hubs:
+            return jsonify({"error": "Vertipuerto de origen o destino no válido"}), 400
+
+        quote = calculate_quote(hubs[origin_code], hubs[dest_code], weight_kg, priority, extras, category)
+
+        # Seleccionar dron asignado
+        chosen_drone = None
+        if requested_drone and requested_drone in drones and drones[requested_drone]["status"] != "maintenance":
+            chosen_drone = drones[requested_drone]
+        else:
+            candidates = [
+                d
+                for d in drones.values()
+                if d["max_payload_kg"] >= weight_kg and d["status"] != "maintenance"
+            ]
+            if not candidates:
+                candidates = list(drones.values())
+            candidates.sort(
+                key=lambda d: (
+                    0 if d["status"] == "available" else 1,
+                    0 if (not quote["needs_thermal"] or d["thermal_box"]) else 1,
+                    -d["battery_pct"],
+                )
+            )
+            chosen_drone = candidates[0]
+
+        tracking_code = f"AP-2026-{random.randint(4200, 9899)}"
+        while conn.execute("SELECT 1 FROM shipments WHERE tracking_code = ?", (tracking_code,)).fetchone():
+            tracking_code = f"AP-2026-{random.randint(4200, 9899)}"
+
+        delivery_pin = f"{random.randint(1000, 9999)}"
+        now = utc_now_iso()
+
+        cursor = conn.execute(
+            """
+            INSERT INTO shipments (
+                tracking_code, sender_name, recipient_name, recipient_phone,
+                origin_hub, dest_hub, dest_address, category, weight_kg, priority,
+                extras_json, distance_km, eta_min, price_cop, co2_saved_kg,
+                drone_id, status, progress_pct, delivery_pin, notes,
+                served_by_node, served_by_az, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_flight', 18, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tracking_code,
+                sender_name,
+                recipient_name,
+                recipient_phone,
+                origin_code,
+                dest_code,
+                dest_address,
+                category,
+                weight_kg,
+                priority,
+                json.dumps([e["key"] for e in quote["extras"]]),
+                quote["distance_km"],
+                quote["eta_min"],
+                quote["total_cop"],
+                quote["co2_saved_kg"],
+                chosen_drone["id"],
+                delivery_pin,
+                notes,
+                NODE_NAME,
+                NODE_AZ,
+                now,
+                now,
+            ),
+        )
+        new_id = cursor.lastrowid
+
+        conn.execute(
+            "UPDATE drones SET status = 'in_flight', battery_pct = MAX(25, battery_pct - 6) WHERE id = ?",
+            (chosen_drone["id"],),
+        )
+
+        hubs, drones = load_lookup_maps(conn)
+        row = conn.execute("SELECT * FROM shipments WHERE id = ?", (new_id,)).fetchone()
+        shipment = serialize_shipment(row, hubs, drones)
+
+    return jsonify({"shipment": shipment, "node": NODE_NAME, "availability_zone": NODE_AZ}), 201
+
+
+@app.patch("/api/shipments/<int:shipment_id>")
+def update_shipment(shipment_id: int):
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+        if not row:
+            return jsonify({"error": "Envío no encontrado"}), 404
+
+        cur_status = str(row["status"])
+        new_status = cur_status
+        new_progress = int(row["progress_pct"])
+
+        if action == "advance":
+            if cur_status in STATUS_FLOW:
+                idx = STATUS_FLOW.index(cur_status)
+                if idx < len(STATUS_FLOW) - 1:
+                    new_status = STATUS_FLOW[idx + 1]
+                    new_progress = STATUS_PROGRESS[new_status]
+        elif action == "cancel":
+            new_status = "cancelled"
+            new_progress = 0
+        elif "status" in payload and payload["status"] in STATUS_PROGRESS:
+            new_status = str(payload["status"])
+            new_progress = int(payload.get("progress_pct", STATUS_PROGRESS[new_status]))
+
+        conn.execute(
+            "UPDATE shipments SET status = ?, progress_pct = ?, updated_at = ? WHERE id = ?",
+            (new_status, new_progress, utc_now_iso(), shipment_id),
+        )
+
+        if new_status in ("delivered", "cancelled"):
+            drone_id = row["drone_id"]
+            other_active = conn.execute(
+                "SELECT COUNT(*) FROM shipments WHERE drone_id = ? AND id != ? AND status IN ('created', 'boarding', 'in_flight', 'landing')",
+                (drone_id, shipment_id),
+            ).fetchone()[0]
+            if other_active == 0:
+                inc_flights = 1 if new_status == "delivered" else 0
+                conn.execute(
+                    """
+                    UPDATE drones
+                    SET status = CASE WHEN battery_pct <= 35 THEN 'charging' ELSE 'available' END,
+                        total_flights = total_flights + ?
+                    WHERE id = ?
+                    """,
+                    (inc_flights, drone_id),
+                )
+
+        hubs, drones = load_lookup_maps(conn)
+        updated_row = conn.execute("SELECT * FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+        shipment = serialize_shipment(updated_row, hubs, drones)
+
+    return jsonify({"shipment": shipment, "node": NODE_NAME, "availability_zone": NODE_AZ})
+
+
+@app.delete("/api/shipments/<int:shipment_id>")
+def delete_shipment(shipment_id: int):
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+        if not row:
+            return jsonify({"error": "Envío no encontrado"}), 404
+        conn.execute("DELETE FROM shipments WHERE id = ?", (shipment_id,))
+    return jsonify({"deleted": shipment_id, "node": NODE_NAME, "availability_zone": NODE_AZ})
+
+
+# =============================================================================
+# SPA Frontend (React 19 + Vite)
+# =============================================================================
+
+
+@app.get("/")
+def serve_index():
+    return send_from_directory(str(STATIC_DIR), "index.html")
+
+
+@app.get("/<path:asset_path>")
+def serve_static_or_spa(asset_path: str):
+    if asset_path.startswith("api/") or asset_path == "health":
+        return jsonify({"error": "Endpoint no encontrado"}), 404
+    candidate = STATIC_DIR / asset_path
+    if candidate.is_file():
+        return send_from_directory(str(STATIC_DIR), asset_path)
+    return send_from_directory(str(STATIC_DIR), "index.html")
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("APP_PORT", "8000")))
+    app.run(host="0.0.0.0", port=int(os.getenv("APP_PORT", "8000")), debug=False)

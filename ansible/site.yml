@@ -177,6 +177,16 @@
         - frontend/src/components/IncidentList.jsx
         - frontend/src/components/LoadBalancerTester.jsx
         - frontend/src/components/NodeMetrics.jsx
+        - frontend/src/styles/variables.css
+        - frontend/src/styles/global.css
+        - frontend/src/styles/hud.css
+        - frontend/src/styles/panels.css
+        - frontend/src/components/TopHud.jsx
+        - frontend/src/components/HologramCanvas3D.jsx
+        - frontend/src/components/HandGestureController.jsx
+        - frontend/src/components/ModuleInspector.jsx
+        - frontend/src/components/PrototypesView.jsx
+        - frontend/src/components/DiagnosticsView.jsx
 
     - name: "Fase 4 | Crear subcarpetas de backend y frontend en /opt/esumer-app/src"
       ansible.builtin.file:

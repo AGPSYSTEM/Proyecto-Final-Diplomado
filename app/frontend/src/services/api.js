@@ -1,90 +1,49 @@
-export async function fetchNodeInfo() {
-  const res = await fetch("/api/info", { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status} al consultar /api/info`);
-  return res.json();
-}
+const JSON_HEADERS = { "Content-Type": "application/json" };
 
-export async function fetchHealth() {
-  const res = await fetch("/health", { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status} al consultar /health`);
-  return res.json();
-}
-
-export async function fetchRobots() {
-  const res = await fetch("/api/robots", { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status} al consultar /api/robots`);
-  return res.json();
-}
-
-export async function createRobot(payload) {
-  const res = await fetch("/api/robots", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+async function requestJson(url, options = {}) {
+  const response = await fetch(url, {
+    cache: "no-store",
+    ...options,
+    headers: {
+      ...(options.body ? JSON_HEADERS : {}),
+      ...(options.headers || {}),
+    },
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Error HTTP ${response.status}`);
+  }
   return data;
 }
 
-export async function updateRobot(id, payload) {
-  const res = await fetch(`/api/robots/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-export async function calibrateRobotModule(robotId, moduleKey, payload) {
-  const res = await fetch(`/api/robots/${robotId}/modules/${moduleKey}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-export async function deleteRobot(id) {
-  const res = await fetch(`/api/robots/${id}`, { method: "DELETE" });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-export async function fetchDiagnostics() {
-  const res = await fetch("/api/diagnostics", { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status} al consultar /api/diagnostics`);
-  return res.json();
-}
-
-export async function createDiagnostic(payload) {
-  const res = await fetch("/api/diagnostics", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-export async function updateDiagnosticStatus(id, status) {
-  const res = await fetch(`/api/diagnostics/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status }),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
-export async function deleteDiagnostic(id) {
-  const res = await fetch(`/api/diagnostics/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
+export const api = {
+  getHealth: () => requestJson("/health"),
+  getInfo: () => requestJson("/api/info"),
+  getHubs: () => requestJson("/api/hubs"),
+  getDrones: () => requestJson("/api/drones"),
+  createDrone: (payload) =>
+    requestJson("/api/drones", { method: "POST", body: JSON.stringify(payload) }),
+  updateDrone: (droneId, payload) =>
+    requestJson(`/api/drones/${encodeURIComponent(droneId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  getQuote: (payload) =>
+    requestJson("/api/quote", { method: "POST", body: JSON.stringify(payload) }),
+  getShipments: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status && params.status !== "all") qs.set("status", params.status);
+    if (params.q) qs.set("q", params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson(`/api/shipments${suffix}`);
+  },
+  getShipment: (code) =>
+    requestJson(`/api/shipments/${encodeURIComponent(code)}`),
+  createShipment: (payload) =>
+    requestJson("/api/shipments", { method: "POST", body: JSON.stringify(payload) }),
+  updateShipment: (id, payload) =>
+    requestJson(`/api/shipments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteShipment: (id) =>
+    requestJson(`/api/shipments/${id}`, { method: "DELETE" }),
+};

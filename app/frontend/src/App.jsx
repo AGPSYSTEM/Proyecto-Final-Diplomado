@@ -1,239 +1,227 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Layers, RotateCcw, Scan } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
+import { api } from "./services/api";
+import Navbar from "./components/Navbar";
+import AirspaceMapView from "./components/AirspaceMapView";
+import ShipmentWizardView from "./components/ShipmentWizardView";
+import TrackingView from "./components/TrackingView";
+import FleetView from "./components/FleetView";
 import CloudMonitorView from "./components/CloudMonitorView";
-import DiagnosticsView from "./components/DiagnosticsView";
-import HandGestureController from "./components/HandGestureController";
-import HologramCanvas3D from "./components/HologramCanvas3D";
-import ModuleInspector from "./components/ModuleInspector";
-import PrototypesView from "./components/PrototypesView";
-import TopHud from "./components/TopHud";
-import { fetchDiagnostics, fetchRobots } from "./services/api";
+import AirwayBillModal from "./components/AirwayBillModal";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("lab");
-  const [meta, setMeta] = useState(null);
-  const [robots, setRobots] = useState([]);
-  const [diagnostics, setDiagnostics] = useState([]);
-  const [activeRobotId, setActiveRobotId] = useState(1);
-  const [selectedModule, setSelectedModule] = useState("neural_core");
-  const [loading, setLoading] = useState(true);
-
-  // 3D Hologram controls
-  const [explode, setExplode] = useState(0.18);
-  const [zoom, setZoom] = useState(0.42);
-  const [wireframeMode, setWireframeMode] = useState("holo");
-  const [scanPulse, setScanPulse] = useState(0);
-  const [gestureLabel, setGestureLabel] = useState("Modo Mouse / Táctil");
-  const gestureRotationRef = useRef({ x: 0, y: 0, active: false });
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const [theme, setTheme] = useState(() => {
     try {
-      const [robotData, diagData] = await Promise.all([
-        fetchRobots(),
-        fetchDiagnostics(),
-      ]);
-      setMeta(robotData.served_by);
-      setRobots(robotData.robots);
-      setDiagnostics(diagData.diagnostics);
-      if (robotData.robots.length > 0) {
-        setActiveRobotId((prev) =>
-          robotData.robots.some((r) => r.id === prev) ? prev : robotData.robots[0].id
-        );
-      }
-    } finally {
-      setLoading(false);
+      return localStorage.getItem("aeropulse-theme") || "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState("map");
+  const [cloudInfo, setCloudInfo] = useState(null);
+  const [hubs, setHubs] = useState([]);
+  const [drones, setDrones] = useState([]);
+  const [shipments, setShipments] = useState([]);
+  const [focusedCode, setFocusedCode] = useState("");
+  const [initialTrackQuery, setInitialTrackQuery] = useState("");
+  const [modalShipment, setModalShipment] = useState(null);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem("aeropulse-theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  // Detectar escaneo de QR (?track=AP-2026-...)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const track = params.get("track");
+    if (track) {
+      setInitialTrackQuery(track);
+      setActiveTab("tracking");
     }
   }, []);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    window.clearTimeout(window.__aeropulseToastTimer);
+    window.__aeropulseToastTimer = window.setTimeout(() => setToast(""), 3600);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [infoRes, hubsRes, dronesRes, shipRes] = await Promise.all([
+        api.getInfo(),
+        api.getHubs(),
+        api.getDrones(),
+        api.getShipments(),
+      ]);
+      setCloudInfo(infoRes);
+      setHubs(hubsRes.hubs || []);
+      setDrones(dronesRes.drones || []);
+      setShipments(shipRes.shipments || []);
+    } catch (err) {
+      showToast(`Error sincronizando con la API: ${err.message}`);
+    }
+  }, [showToast]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  const activeRobot =
-    robots.find((r) => r.id === activeRobotId) || robots[0] || null;
-
-  function handleRobotUpdated(updatedRobot, servedBy) {
-    if (servedBy) setMeta(servedBy);
-    setRobots((prev) =>
-      prev.map((r) => (r.id === updatedRobot.id ? updatedRobot : r))
-    );
+  async function handleCreateShipment(payload) {
+    const res = await api.createShipment(payload);
+    await loadAll();
+    setModalShipment(res.shipment);
+    showToast(`Dron ${res.shipment.drone_id} despachado · Guía ${res.shipment.tracking_code}`);
+    return res.shipment;
   }
 
-  function handleSelectRobot(id, switchToLab = false) {
-    setActiveRobotId(id);
-    if (switchToLab) setActiveTab("lab");
+  async function handleQuickDispatch(preset) {
+    const res = await api.createShipment(preset);
+    await loadAll();
+    showToast(`Despacho rápido lanzado: ${res.shipment.tracking_code} (${res.shipment.drone_id})`);
+    return res.shipment;
   }
 
-  function resetHologram() {
-    setExplode(0.18);
-    setZoom(0.42);
-    gestureRotationRef.current = { x: 0, y: 0, active: false };
-    setScanPulse((n) => n + 1);
+  async function handleAdvanceShipment(id) {
+    try {
+      const res = await api.updateShipment(id, { action: "advance" });
+      await loadAll();
+      showToast(`Guía ${res.shipment.tracking_code} actualizada a: ${res.shipment.status}`);
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
-  const themeClass = meta?.availability_zone?.endsWith("b")
-    ? "theme-az-b"
-    : "theme-az-a";
+  async function handleCancelShipment(id) {
+    try {
+      const res = await api.updateShipment(id, { action: "cancel" });
+      await loadAll();
+      showToast(`Envío ${res.shipment.tracking_code} cancelado`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleDeleteShipment(id) {
+    try {
+      await api.deleteShipment(id);
+      await loadAll();
+      showToast("Registro eliminado de la base de datos");
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleRechargeDrone(droneId) {
+    try {
+      await api.updateDrone(droneId, { action: "recharge" });
+      await loadAll();
+      showToast(`Batería de ${droneId} recargada al 100%`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleToggleMaintenance(droneId) {
+    try {
+      await api.updateDrone(droneId, { action: "toggle_maintenance" });
+      await loadAll();
+      showToast(`Estado operativo de ${droneId} actualizado`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleCreateDrone(payload) {
+    const res = await api.createDrone(payload);
+    await loadAll();
+    showToast(`Aeronave ${res.drone.id} incorporada a la flota`);
+  }
 
   return (
-    <div className={`app-shell ${themeClass}`}>
-      <div className="container">
-        <TopHud
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          meta={meta}
-          loading={loading}
-          onRefreshNode={loadAll}
-        />
+    <>
+      <Navbar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+        cloudInfo={cloudInfo}
+      />
 
-        {activeTab === "lab" && (
-          <div className="lab-grid">
-            <section className="holo-stage-card">
-              <div className="holo-stage-header">
-                <div className="holo-title-wrap">
-                  <span className="holo-code-badge">
-                    {activeRobot?.code || "FRK-01"}
-                  </span>
-                  <strong>{activeRobot?.name || "Cargando holograma..."}</strong>
-                </div>
-
-                <div className="btn-group">
-                  {robots.slice(0, 3).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      data-air-clickable="true"
-                      className={`tab-pill ${r.id === activeRobot?.id ? "active" : ""}`}
-                      onClick={() => setActiveRobotId(r.id)}
-                    >
-                      {r.code}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <HologramCanvas3D
-                robot={activeRobot}
-                selectedModule={selectedModule}
-                onSelectModule={setSelectedModule}
-                explode={explode}
-                zoom={zoom}
-                wireframeMode={wireframeMode}
-                scanPulse={scanPulse}
-                gestureRotationRef={gestureRotationRef}
-                activeGestureLabel={gestureLabel}
-              />
-
-              <div className="holo-controls-bar">
-                <div className="slider-group">
-                  <Layers size={15} />
-                  <span>Despiece 3D</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    value={explode}
-                    onChange={(e) => setExplode(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="slider-group">
-                  <span>Zoom</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    value={zoom}
-                    onChange={(e) => setZoom(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="btn-group">
-                  <button
-                    type="button"
-                    data-air-clickable="true"
-                    className={`btn btn-sm ${wireframeMode === "holo" ? "btn-holo" : "btn-ghost"}`}
-                    onClick={() => setWireframeMode("holo")}
-                  >
-                    Holograma
-                  </button>
-                  <button
-                    type="button"
-                    data-air-clickable="true"
-                    className={`btn btn-sm ${wireframeMode === "wireframe" ? "btn-holo" : "btn-ghost"}`}
-                    onClick={() => setWireframeMode("wireframe")}
-                  >
-                    Malla 3D
-                  </button>
-                  <button
-                    type="button"
-                    data-air-clickable="true"
-                    className="btn btn-holo btn-sm"
-                    onClick={() => setScanPulse((n) => n + 1)}
-                  >
-                    <Scan size={14} />
-                    <span>Escanear</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-air-clickable="true"
-                    className="btn btn-ghost btn-sm"
-                    onClick={resetHologram}
-                  >
-                    <RotateCcw size={14} />
-                    <span>Reset</span>
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <div className="side-stack">
-              <HandGestureController
-                gestureRotationRef={gestureRotationRef}
-                onExplodeChange={setExplode}
-                onZoomChange={setZoom}
-                onTriggerScan={() => setScanPulse((n) => n + 1)}
-                onGestureLabel={setGestureLabel}
-              />
-
-              <ModuleInspector
-                robot={activeRobot}
-                selectedModule={selectedModule}
-                onSelectModule={setSelectedModule}
-                onRobotUpdated={handleRobotUpdated}
-              />
-            </div>
-          </div>
-        )}
-
-        {activeTab === "prototypes" && (
-          <PrototypesView
-            robots={robots}
-            activeRobotId={activeRobot?.id}
-            onSelectRobot={handleSelectRobot}
-            onRefresh={loadAll}
+      <main className="page-shell">
+        {activeTab === "map" && (
+          <AirspaceMapView
+            hubs={hubs}
+            drones={drones}
+            shipments={shipments}
+            cloudInfo={cloudInfo}
+            focusedTrackingCode={focusedCode}
+            onQuickDispatch={handleQuickDispatch}
+            onAdvanceShipment={handleAdvanceShipment}
+            onOpenAirwayBill={setModalShipment}
+            onOpenWizard={() => setActiveTab("ship")}
           />
         )}
 
-        {activeTab === "diagnostics" && (
-          <DiagnosticsView
-            diagnostics={diagnostics}
-            robots={robots}
-            onRefresh={loadAll}
+        {activeTab === "ship" && (
+          <ShipmentWizardView
+            hubs={hubs}
+            onShipmentCreated={handleCreateShipment}
+          />
+        )}
+
+        {activeTab === "tracking" && (
+          <TrackingView
+            shipments={shipments}
+            initialQuery={initialTrackQuery}
+            onAdvanceShipment={handleAdvanceShipment}
+            onCancelShipment={handleCancelShipment}
+            onDeleteShipment={handleDeleteShipment}
+            onOpenAirwayBill={setModalShipment}
+            onFocusOnMap={(code) => {
+              setFocusedCode(code);
+              setActiveTab("map");
+            }}
+          />
+        )}
+
+        {activeTab === "fleet" && (
+          <FleetView
+            drones={drones}
+            hubs={hubs}
+            onRechargeDrone={handleRechargeDrone}
+            onToggleMaintenance={handleToggleMaintenance}
+            onCreateDrone={handleCreateDrone}
           />
         )}
 
         {activeTab === "cloud" && (
-          <CloudMonitorView meta={meta} onLatestNode={setMeta} />
+          <CloudMonitorView cloudInfo={cloudInfo} onRefreshInfo={loadAll} />
         )}
+      </main>
 
-        <footer className="app-footer">
-          <strong>EGG·OS Robotics Lab v3.0.0</strong> · React 19 + Vite + Three.js + MediaPipe Hand Tracking · Flask + Gunicorn · AWS ALB Multi-AZ (<code>/health</code>)
-        </footer>
-      </div>
-    </div>
+      <AirwayBillModal
+        shipment={modalShipment}
+        onClose={() => setModalShipment(null)}
+        onGoToMap={(code) => {
+          setFocusedCode(code);
+          setActiveTab("map");
+        }}
+      />
+
+      {toast && (
+        <div className="toast" role="status">
+          <CheckCircle2 size={16} color="var(--emerald)" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </>
   );
 }
