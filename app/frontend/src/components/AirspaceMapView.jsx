@@ -519,14 +519,14 @@ export default function AirspaceMapView({
                           x="0"
                           y="-12"
                           rx="6"
-                          width="102"
+                          width="122"
                           height="22"
                           fill="var(--bg-surface)"
                           stroke={strokeColor}
                           strokeWidth="1.2"
                         />
                         <text
-                          x="8"
+                          x="9"
                           y="3"
                           fill="var(--text-primary)"
                           fontSize="10.5"

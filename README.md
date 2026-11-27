@@ -7,7 +7,8 @@ Despliegue completo en **AWS** de **AeroPulse**, una plataforma profesional full
 ## 1. Descripción de la aplicación
 
 - **Nombre:** **AeroPulse Autonomous Logistics** (`v4.0.0`) — Plataforma Inteligente de Logística y Envíos Urbanos con Drones Autónomos para el Valle de Aburrá.
-- **Arquitectura de software desacoplada:**
+- **Origen:** **aplicación nueva** desarrollada específicamente para este proyecto final del diplomado.
+- **Propósito y arquitectura de software desacoplada:**
   - **Frontend:** **React 19 + Vite + Lucide Icons + QRCode** con sistema de diseño dual **Modo Claro / Modo Oscuro** (`src/styles/tokens.css`, `base.css`, `airspace.css`), cliente REST centralizado (`src/services/api.js`) y vistas modulares (`Navbar`, `AirspaceMapView`, `ShipmentWizardView`, `AirwayBillModal`, `TrackingView`, `FleetView`, `CloudMonitorView`).
   - **Backend:** **Flask + Gunicorn + SQLite 3 (WAL mode)** exponiendo la API REST (`/health`, `/api/info`, `/api/hubs`, `/api/drones`, `/api/quote`, `/api/shipments`) y sirviendo los artefactos estáticos compilados del SPA.
   - **Empaquetado Docker multi-stage:** la etapa 1 (`node:22-alpine`) compila React/Vite y la etapa 2 (`python:3.12-slim`, usuario no-root `appuser` UID `10001`) empaqueta únicamente el runtime final sin Node.js ni `node_modules`.
