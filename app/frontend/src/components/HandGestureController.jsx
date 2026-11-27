@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { Camera, CameraOff, Hand } from "lucide-react";
 
+const MEDIAPIPE_WASM_URL =
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+const HAND_MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],
   [0, 5], [5, 6], [6, 7], [7, 8],
@@ -45,8 +50,11 @@ export default function HandGestureController({
   const lastPinchPosRef = useRef(null);
   const lastScanTimeRef = useRef(0);
   const lastClickTimeRef = useRef(0);
+  const lastVideoTimeRef = useRef(-1);
+  const lastTimestampMsRef = useRef(0);
 
   const [cameraOn, setCameraOn] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("Cámara inactiva · Control por mouse/táctil activo");
   const [errorMsg, setErrorMsg] = useState("");
   const [airCursor, setAirCursor] = useState({ visible: false, x: 0, y: 0, pinching: false });
@@ -63,8 +71,14 @@ export default function HandGestureController({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    if (canvasRef.current) {
+      const ctx = canvasRef.current.getContext("2d");
+      ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+    }
     gestureRotationRef.current.active = false;
+    lastVideoTimeRef.current = -1;
     setCameraOn(false);
+    setStarting(false);
     setAirCursor({ visible: false, x: 0, y: 0, pinching: false });
     setStatusMsg("Cámara detenida · Control por mouse/táctil activo");
     onGestureLabel("Modo Mouse / Táctil");
@@ -83,48 +97,66 @@ export default function HandGestureController({
     setErrorMsg("");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setErrorMsg(
-        "El navegador bloqueó la cámara porque esta URL es HTTP (contexto no seguro). Abre Chrome con el flag de origen seguro o usa HTTPS en producción."
+        "Chrome bloqueó la cámara porque esta URL es HTTP. Usa el comando con --user-data-dir y --unsafely-treat-insecure-origin-as-secure indicado abajo (sin cerrar tus otras pestañas)."
       );
       return;
     }
 
+    setStarting(true);
     try {
-      setStatusMsg("Iniciando cámara y cargando IA gestual MediaPipe...");
+      setStatusMsg("Solicitando acceso a cámara web...");
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 360, facingMode: "user" },
+        video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" },
         audio: false,
       });
       streamRef.current = stream;
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-
-      if (!landmarkerRef.current) {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm"
-        );
-        landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-          },
-          runningMode: "VIDEO",
-          numHands: 2,
-          minHandDetectionConfidence: 0.55,
-          minHandPresenceConfidence: 0.55,
-          minTrackingConfidence: 0.55,
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await new Promise((resolve) => {
+          if (video.readyState >= 1) {
+            resolve();
+          } else {
+            video.onloadedmetadata = () => resolve();
+          }
         });
+        await video.play();
       }
 
       setCameraOn(true);
+      setStatusMsg("Cargando modelo IA MediaPipe Hands (0.10.35)...");
+
+      if (!landmarkerRef.current) {
+        const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+        try {
+          landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: "GPU" },
+            runningMode: "VIDEO",
+            numHands: 2,
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+        } catch {
+          landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: "CPU" },
+            runningMode: "VIDEO",
+            numHands: 2,
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+        }
+      }
+
+      setStarting(false);
       setStatusMsg("Tracking gestual activo (21 landmarks · 30 FPS)");
-      onGestureLabel("Cámara Gestual Lista");
+      onGestureLabel("Cámara Gestual Lista · Muestra tu mano");
       detectLoop();
     } catch (err) {
       stopCamera();
-      setErrorMsg(`No se pudo activar la cámara: ${err.message}`);
+      setErrorMsg(`No se pudo activar la cámara gestual: ${err.message || err}`);
     }
   }
 
@@ -135,20 +167,33 @@ export default function HandGestureController({
 
     if (!video || !canvas || !landmarker || !streamRef.current) return;
 
-    if (video.readyState >= 2) {
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 360;
+    if (
+      video.readyState >= 2 &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0 &&
+      video.currentTime !== lastVideoTimeRef.current
+    ) {
+      lastVideoTimeRef.current = video.currentTime;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const nowMs = performance.now();
-      const result = landmarker.detectForVideo(video, nowMs);
-      const hands = result.landmarks || [];
+      const nowMs = Math.max(Math.round(performance.now()), lastTimestampMsRef.current + 1);
+      lastTimestampMsRef.current = nowMs;
+
+      let hands = [];
+      try {
+        const result = landmarker.detectForVideo(video, nowMs);
+        hands = result.landmarks || [];
+      } catch (err) {
+        console.warn("Frame gestual omitido:", err);
+      }
 
       // Dibujar esqueleto holográfico de cada mano detectada
       hands.forEach((lm) => {
         ctx.strokeStyle = "#00f0ff";
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.6;
         for (const [a, b] of HAND_CONNECTIONS) {
           ctx.beginPath();
           ctx.moveTo(lm[a].x * canvas.width, lm[a].y * canvas.height);
@@ -158,15 +203,14 @@ export default function HandGestureController({
         for (const pt of lm) {
           ctx.fillStyle = "#34d399";
           ctx.beginPath();
-          ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 3.6, 0, Math.PI * 2);
+          ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4, 0, Math.PI * 2);
           ctx.fill();
         }
       });
 
       if (hands.length === 2) {
-        // Dos manos: separar/juntar las manos controla Exploded View y Zoom
         const palmDist = dist2D(hands[0][9], hands[1][9]);
-        const normalized = Math.max(0, Math.min(1, (palmDist - 0.16) / 0.44));
+        const normalized = Math.max(0, Math.min(1, (palmDist - 0.14) / 0.44));
         onExplodeChange(normalized);
         onZoomChange(0.25 + normalized * 0.65);
         gestureRotationRef.current.active = true;
@@ -176,10 +220,9 @@ export default function HandGestureController({
       } else if (hands.length === 1) {
         const lm = hands[0];
         const pinchDist = dist2D(lm[4], lm[8]);
-        const isPinching = pinchDist < 0.055;
+        const isPinching = pinchDist < 0.062;
         const fingers = countExtendedFingers(lm);
 
-        // Coordenadas espejo para el cursor aéreo
         const cursorX = (1 - lm[8].x) * window.innerWidth;
         const cursorY = lm[8].y * window.innerHeight;
         setAirCursor({ visible: true, x: cursorX, y: cursorY, pinching: isPinching });
@@ -190,13 +233,12 @@ export default function HandGestureController({
           if (lastPinchPosRef.current) {
             const dx = (1 - lm[8].x) - lastPinchPosRef.current.x;
             const dy = lm[8].y - lastPinchPosRef.current.y;
-            gestureRotationRef.current.y += dx * 5.2;
+            gestureRotationRef.current.y += dx * 5.6;
             gestureRotationRef.current.x = Math.max(
               -0.75,
-              Math.min(0.75, gestureRotationRef.current.x + dy * 3.8)
+              Math.min(0.75, gestureRotationRef.current.x + dy * 4.0)
             );
-          } else if (nowMs - lastClickTimeRef.current > 900) {
-            // Si el pellizco inicia sobre un botón interactivo, disparar clic aéreo
+          } else if (nowMs - lastClickTimeRef.current > 850) {
             const el = document.elementFromPoint(cursorX, cursorY);
             const clickable = el?.closest?.("[data-air-clickable='true'], button");
             if (clickable && !clickable.disabled) {
@@ -208,7 +250,7 @@ export default function HandGestureController({
         } else {
           lastPinchPosRef.current = null;
           gestureRotationRef.current.active = false;
-          if (fingers >= 5 && nowMs - lastScanTimeRef.current > 3500) {
+          if (fingers >= 5 && nowMs - lastScanTimeRef.current > 3200) {
             lastScanTimeRef.current = nowMs;
             onTriggerScan();
             onGestureLabel("Palma Abierta · Escaneo Holográfico");
@@ -248,9 +290,14 @@ export default function HandGestureController({
               <span>Apagar cámara</span>
             </button>
           ) : (
-            <button type="button" className="btn btn-holo btn-sm" onClick={startCamera}>
+            <button
+              type="button"
+              className="btn btn-holo btn-sm"
+              onClick={startCamera}
+              disabled={starting}
+            >
               <Camera size={14} />
-              <span>Activar cámara gestual</span>
+              <span>{starting ? "Iniciando..." : "Activar cámara gestual"}</span>
             </button>
           )}
         </div>
@@ -269,8 +316,8 @@ export default function HandGestureController({
         {!isSecure && !cameraOn && (
           <div className="http-cam-notice">
             <strong>Nota HTTP del ALB:</strong> Chrome exige HTTPS para habilitar la cámara web. Para
-            tu demostración en vivo sobre HTTP, abre Chrome con:<br />
-            <code>google-chrome --unsafely-treat-insecure-origin-as-secure={originUrl} {originUrl}</code>
+            tu demostración en vivo (sin cerrar tus otras pestañas), abre una ventana dedicada con:<br />
+            <code>google-chrome --user-data-dir="$HOME/.config/chrome-egg-lab" --unsafely-treat-insecure-origin-as-secure="{originUrl}" "{originUrl}"</code>
           </div>
         )}
 
