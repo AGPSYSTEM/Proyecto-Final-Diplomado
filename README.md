@@ -33,41 +33,15 @@ Documentadas en [app/.env.example](app/.env.example) y renderizadas por nodo med
 
 ---
 
-## 2. Diagrama de arquitectura
+## 2. Diagramas de arquitectura, red y flujo DevOps
 
-```mermaid
-flowchart TB
-    USER["Usuario / Navegador<br/>(HTTP :80)"] -->|Puerto 80 TCP| ALB_SG
-    ADMIN["Estación Administrativa<br/>(IP autorizada /32 · SSH :22)"] -->|SSH + Ansible| EC2_SG_A & EC2_SG_B
+### Arquitectura de red y alta disponibilidad en AWS (Multi-AZ)
 
-    subgraph AWS["AWS Region: us-east-2 · VPC 10.20.0.0/16 (esumer-opshub-vpc)"]
-        IGW["Internet Gateway<br/>(0.0.0.0/0)"]
+![Diagrama de arquitectura de red y alta disponibilidad en AWS](evidencias/diagrama-arquitectura-aws.png)
 
-        subgraph ALB_LAYER["Capa de Balanceo Público (Multi-AZ)"]
-            ALB_SG["SG ALB: in 80/tcp 0.0.0.0/0 · out 8000/tcp -> SG EC2"]
-            ALB["Application Load Balancer<br/>esumer-opshub-alb · HTTP :80"]
-            TG["Target Group (HTTP :8000)<br/>Health Check: GET /health (200 OK)"]
-            ALB_SG --> ALB --> TG
-        end
+### Flujo de despliegue DevOps (Terraform + Ansible) y prueba de failover
 
-        subgraph AZ_A["Availability Zone: us-east-2a · Subnet 10.20.1.0/24"]
-            EC2_SG_A["SG EC2: in 8000 SOLO desde SG ALB · in 22 SOLO desde /32"]
-            EC2_A["EC2 ec2-web-1 (Ubuntu 24.04 LTS)<br/>IMDSv2 · EBS cifrado · IAM Role SSM+ReadTags<br/>Hardening: SSH + UFW + Fail2ban"]
-            DOCKER_A["Docker Container: esumer-opshub:2.0.0<br/>React+Vite + Flask · USER appuser · cap_drop ALL<br/>restart: unless-stopped · :8000"]
-            EC2_SG_A --> EC2_A --> DOCKER_A
-        end
-
-        subgraph AZ_B["Availability Zone: us-east-2b · Subnet 10.20.2.0/24"]
-            EC2_SG_B["SG EC2: in 8000 SOLO desde SG ALB · in 22 SOLO desde /32"]
-            EC2_B["EC2 ec2-web-2 (Ubuntu 24.04 LTS)<br/>IMDSv2 · EBS cifrado · IAM Role SSM+ReadTags<br/>Hardening: SSH + UFW + Fail2ban"]
-            DOCKER_B["Docker Container: esumer-opshub:2.0.0<br/>React+Vite + Flask · USER appuser · cap_drop ALL<br/>restart: unless-stopped · :8000"]
-            EC2_SG_B --> EC2_B --> DOCKER_B
-        end
-
-        TG -->|HTTP :8000| EC2_SG_A
-        TG -->|HTTP :8000| EC2_SG_B
-    end
-```
+![Diagrama de flujo DevOps y continuidad ante fallos](evidencias/diagrama-flujo-devops-failover.png)
 
 ### Separación de responsabilidades
 
@@ -129,6 +103,8 @@ flowchart TB
 │       └── jail-sshd.local.j2
 └── evidencias/
     ├── EVIDENCIAS.md
+    ├── diagrama-arquitectura-aws.png
+    ├── diagrama-flujo-devops-failover.png
     ├── portal-alb-az-a.png
     └── portal-alb-az-b.png
 ```

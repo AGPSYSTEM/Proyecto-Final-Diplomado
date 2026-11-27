@@ -6,7 +6,9 @@ Evidencias reales capturadas sobre **AWS (`us-east-2`)** tras provisionar con **
 
 ---
 
-## 1. Infraestructura AWS provisionada con Terraform
+## 1. Arquitectura de red e infraestructura AWS provisionada con Terraform
+
+![Diagrama de arquitectura de red y alta disponibilidad en AWS](diagrama-arquitectura-aws.png)
 
 ### 1.1 `terraform plan` (29 recursos a crear)
 
@@ -240,6 +242,8 @@ POST /api/incidents -> HTTP 201 Created
 ---
 
 ## 5. Prueba controlada de fallo (Failover) y recuperación
+
+![Diagrama de flujo DevOps y continuidad ante fallos](diagrama-flujo-devops-failover.png)
 
 ### 5.1 Detención del contenedor en `ec2-web-1` (`us-east-2a`)
 
