@@ -149,40 +149,33 @@ ec2-web-2                  : ok=23   changed=0    unreachable=0    failed=0    s
 
 ---
 
-## 3. Evidencia de Docker multi-stage en ambas instancias EC2 (`v2.0.0` · React + Vite + Flask)
+## 3. Evidencia de Docker multi-stage en ambas instancias EC2 (`v3.0.0` · EGG·OS Robotics Lab: React 19 + Three.js + MediaPipe + Flask)
 
-Imagen multi-stage construida (`node:22-alpine` → `python:3.12-slim`, `esumer-opshub:2.0.0`, 188 MB final sin Node.js en runtime), contenedores en estado `(healthy)`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
+Imagen multi-stage construida (`node:22-alpine` → `python:3.12-slim`, `esumer-opshub:3.0.0`, sin Node.js en runtime), contenedores en estado `(healthy)`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
 
 ```text
-$ ansible web_nodes -i inventory.ini -b -m command -a 'docker ps'
-ec2-web-2 | CHANGED | rc=0 >>
-CONTAINER ID   IMAGE                 COMMAND                  CREATED              STATUS                        PORTS                    NAMES
-d8b27fa38c33   esumer-opshub:2.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
-
-ec2-web-1 | CHANGED | rc=0 >>
-CONTAINER ID   IMAGE                 COMMAND                  CREATED              STATUS                        PORTS                    NAMES
-c55ee9c2029e   esumer-opshub:2.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
-
 $ docker inspect (resumen de seguridad y reinicio en ambos nodos)
-ec2-web-1: Image: esumer-opshub:2.0.0 | RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
-ec2-web-2: Image: esumer-opshub:2.0.0 | RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
+ec2-web-1: Image: esumer-opshub:3.0.0 | Restart: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
+ec2-web-2: Image: esumer-opshub:3.0.0 | Restart: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
 ```
 
-Verificación de idempotencia tras el despliegue de `v2.0.0`:
+Verificación de idempotencia tras el despliegue de `v3.0.0`:
 
 ```text
-PLAY RECAP (2.ª ejecución v2.0.0) **********************************************
+PLAY RECAP (2.ª ejecución v3.0.0) **********************************************
 ec2-web-1                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ec2-web-2                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
 ```
 
-Verificación de assets estáticos compilados por Vite (`index.html`, `.css` y `.js` separados) y `/health` v2.0.0 detrás del ALB:
+Verificación de assets estáticos compilados por Vite (`index.html`, `.css` y `.js` separados), `/health` v3.0.0 y APIs de robótica detrás del ALB:
 
 ```text
-CSS (/assets/index-CxvTiAj_.css): HTTP 200
-JS  (/assets/index-Dx3TvjTV.js):  HTTP 200
-V2 Req #1 | HTTP 200 | {"availability_zone":"us-east-2b","container_id":"d8b27fa38c33","node":"ec2-web-2","status":"healthy","version":"2.0.0"}
-V2 Req #2 | HTTP 200 | {"availability_zone":"us-east-2a","container_id":"c55ee9c2029e","node":"ec2-web-1","status":"healthy","version":"2.0.0"}
+CSS (/assets/index-Pfk6TiL2.css): HTTP 200
+JS  (/assets/index-5p3roQ2I.js):  HTTP 200
+V3 Health #1 | HTTP 200 | {"availability_zone":"us-east-2b","container_id":"4fee06830da5","node":"ec2-web-2","service":"EGG·OS Robotics Lab","status":"healthy","version":"3.0.0"}
+V3 Health #2 | HTTP 200 | {"availability_zone":"us-east-2a","container_id":"6089113becbc","node":"ec2-web-1","service":"EGG·OS Robotics Lab","status":"healthy","version":"3.0.0"}
+ROBOTS API: node=ec2-web-2 az=us-east-2b count=3 codes=['FRK-01', 'RBY-12', 'EGG-X9']
+DIAG API:   node=ec2-web-1 az=us-east-2a count=3
 ```
 
 ---

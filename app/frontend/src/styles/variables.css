@@ -1,27 +1,38 @@
 :root {
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --surface-alt: #0b1220;
-  --border: #334155;
-  --text: #f8fafc;
-  --muted: #94a3b8;
-  --danger: #ef4444;
-  --warning: #f59e0b;
-  --success: #10b981;
+  --bg-deep: #030712;
+  --bg-grid: rgba(0, 240, 255, 0.06);
+  --surface: rgba(10, 18, 36, 0.78);
+  --surface-strong: rgba(13, 24, 46, 0.92);
+  --surface-alt: rgba(5, 11, 24, 0.86);
+  --border: rgba(0, 240, 255, 0.22);
+  --border-bright: rgba(0, 240, 255, 0.58);
 
-  --az-start: #1e3a8a;
-  --az-end: #2563eb;
-  --az-accent: #60a5fa;
+  --holo: #00f0ff;
+  --holo-soft: rgba(0, 240, 255, 0.12);
+  --holo-glow: 0 0 22px rgba(0, 240, 255, 0.25);
+
+  --text: #e2f6ff;
+  --muted: #84a4bf;
+  --danger: #fb7185;
+  --warning: #fbbf24;
+  --success: #34d399;
+
+  --az-primary: #38bdf8;
+  --az-secondary: #2563eb;
+  --az-badge-bg: rgba(37, 99, 235, 0.22);
+  --az-badge-border: rgba(56, 189, 248, 0.65);
 }
 
 .theme-az-a {
-  --az-start: #1e3a8a;
-  --az-end: #2563eb;
-  --az-accent: #60a5fa;
+  --az-primary: #38bdf8;
+  --az-secondary: #2563eb;
+  --az-badge-bg: rgba(37, 99, 235, 0.22);
+  --az-badge-border: rgba(56, 189, 248, 0.7);
 }
 
 .theme-az-b {
-  --az-start: #065f46;
-  --az-end: #059669;
-  --az-accent: #34d399;
+  --az-primary: #34d399;
+  --az-secondary: #059669;
+  --az-badge-bg: rgba(5, 150, 105, 0.22);
+  --az-badge-border: rgba(52, 211, 153, 0.7);
 }

@@ -1,9 +1,9 @@
 # =============================================================================
-# Stage 1: Compilación del frontend React + Vite
+# Stage 1: Compilación del frontend React 19 + Vite + Three.js + MediaPipe
 # =============================================================================
 FROM node:22-alpine AS frontend-builder
 
-ENV NODE_OPTIONS="--max-old-space-size=384"
+ENV NODE_OPTIONS="--max-old-space-size=512"
 
 WORKDIR /build
 
@@ -22,7 +22,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_PORT=8000 \
-    DATA_FILE=/data/incidents.json
+    DATA_FILE=/data/robotics_lab.json
 
 WORKDIR /app
 

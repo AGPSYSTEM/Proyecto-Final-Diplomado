@@ -1,21 +1,27 @@
-# Proyecto Final · ESUMER OpsHub (De código a infraestructura en producción)
+# Proyecto Final · EGG·OS Robotics Lab (De código a infraestructura en producción)
 
-Despliegue completo en **AWS** de una aplicación web y API REST contenerizada con **Docker**, provisionada con **Terraform** en arquitectura de **alta disponibilidad Multi-AZ** detrás de un **Application Load Balancer (ALB)**, configurada y endurecida de forma idempotente con **Ansible**.
+Despliegue completo en **AWS** de una plataforma futurista de **Robótica Virtual Holográfica 3D** con control gestual por cámara web (**React 19 + Vite + Three.js + MediaPipe Hand Tracking**), backend API REST (**Flask + Gunicorn**), empaquetado **Docker multi-stage**, provisionada con **Terraform** en arquitectura de **alta disponibilidad Multi-AZ** detrás de un **Application Load Balancer (ALB)**, y endurecida de forma idempotente con **Ansible**.
 
 ---
 
 ## 1. Descripción de la aplicación
 
-- **Nombre:** **ESUMER OpsHub** — Monitor de Alta Disponibilidad y Gestor de Incidentes DevOps (`v2.0.0`).
+- **Nombre:** **EGG·OS Robotics Lab** (`v3.0.0`) — Laboratorio Holográfico de Robótica Virtual 3D e Interfaz Gestual (inspirado en el laboratorio EGG Enterprises de *Yo Soy Franky*).
 - **Origen:** aplicación nueva desarrollada específicamente para este proyecto final con **arquitectura desacoplada**:
-  - **Frontend:** **React 19 + Vite** con separación estricta entre estructura (componentes JSX), lógica/API (`src/services/api.js`) y estilos (`src/styles/variables.css`, `global.css`, `components.css`).
-  - **Backend:** **Flask + Gunicorn** exponiendo la API REST (`/health`, `/api/info`, `/api/incidents`) y sirviendo los artefactos estáticos compilados del SPA.
-  - **Empaquetado Docker multi-stage:** la etapa 1 (`node:22-alpine`) compila el frontend React/Vite y la etapa 2 (`python:3.12-slim`, usuario no-root `appuser`) empaqueta únicamente el runtime final sin Node.js ni `node_modules`.
+  - **Frontend:** **React 19 + Vite + Three.js (WebGL 3D) + MediaPipe Tasks Vision (Hand Tracking)** con separación estricta entre componentes JSX, servicio API (`src/services/api.js`) y hojas de estilo (`src/styles/variables.css`, `global.css`, `hud.css`, `panels.css`).
+  - **Backend:** **Flask + Gunicorn** exponiendo la API REST (`/health`, `/api/info`, `/api/robots`, `/api/robots/:id/modules/:key`, `/api/diagnostics`) y sirviendo los artefactos estáticos compilados del SPA.
+  - **Empaquetado Docker multi-stage:** la etapa 1 (`node:22-alpine`) compila React + Three.js + MediaPipe y la etapa 2 (`python:3.12-slim`, usuario no-root `appuser`) empaqueta únicamente el runtime final sin Node.js ni `node_modules`.
 - **Propósito y funcionalidad real:**
-  - Interfaz web React (`GET /`) que identifica visualmente (color e insignia diferenciados) **qué instancia EC2 y qué Availability Zone** respondieron detrás del ALB (`us-east-2a` en azul índigo vs. `us-east-2b` en verde esmeralda).
-  - Probador interactivo de balanceo ALB (6 peticiones consecutivas a `/api/info` con resumen por AZ en vivo).
-  - **API REST CRUD** funcional (`/api/incidents`: listar `GET`, crear `POST`, filtrar por estado en React, actualizar estado `PATCH`, eliminar `DELETE`) y metadatos de nodo (`GET /api/info`).
-  - **Endpoint de salud** (`GET /health`) que responde `HTTP 200` con estado, nodo, AZ, ID de contenedor y *uptime*, consumido directamente por los *health checks* del Target Group del ALB.
+  - **Holograma 3D interactivo (`Holograma 3D`):** androide modular en Three.js con 6 subsistemas seleccionables en 3D (*Núcleo Neural AI*, *Matriz de Visión Óptica*, *Chasis Bio-Mecánico*, *Batería de Fusión*, *Actuadores Motrices*, *Enlace Cloud AWS*), vista explotada (*Exploded View*), modo malla 3D, onda de escaneo biométrico y calibración en vivo contra el backend.
+  - **Control gestual real por cámara web (`EGG Vision`):** detección de los 21 puntos de la mano en tiempo real con esqueleto neón cian:
+    - *Pellizco (pulgar + índice):* rotar el holograma 3D en el aire o hacer clic aéreo sobre botones/pestañas.
+    - *Dos manos (separar/juntar):* controlar la vista explotada 3D y el zoom en el aire.
+    - *Señalar con el índice:* proyectar el cursor holográfico aéreo.
+    - *Palma abierta (5 dedos):* disparar la onda de escaneo biométrico.
+    - *Fallback total con mouse/táctil* cuando no hay cámara o en conexiones HTTP sin flag local.
+  - **Gestión CRUD de Prototipos (`Prototipos`):** crear, proyectar en 3D con frecuencia cromática propia, cambiar estado y eliminar prototipos robóticos (`/api/robots`).
+  - **Bitácora de Telemetría y Diagnósticos (`Telemetría`):** CRUD filtrable por estado (`/api/diagnostics`).
+  - **Monitor Cloud AWS Multi-AZ (`Cloud AWS · ALB`):** muestra en vivo el nodo EC2 y la Availability Zone que respondió (`us-east-2a` en azul vs. `us-east-2b` en esmeralda), incluye probador interactivo de 6 peticiones al ALB y verifica `/health` (`HTTP 200`).
 
 ### Variables de configuración (sin credenciales reales)
 
@@ -23,13 +29,13 @@ Documentadas en [app/.env.example](app/.env.example) y renderizadas por nodo med
 
 | Variable | Ejemplo | Descripción |
 |---|---|---|
-| `APP_NAME` | `ESUMER OpsHub` | Nombre visible de la aplicación |
+| `APP_NAME` | `EGG·OS Robotics Lab` | Nombre visible de la plataforma |
 | `APP_ENV` | `production` | Entorno de ejecución |
-| `APP_VERSION` | `2.0.0` | Versión publicada y etiqueta de la imagen Docker |
+| `APP_VERSION` | `3.0.0` | Versión publicada y etiqueta de la imagen Docker |
 | `APP_PORT` | `8000` | Puerto TCP interno de Gunicorn |
 | `NODE_NAME` | `ec2-web-1` | Identificador del nodo EC2 inyectado por Ansible |
 | `NODE_AZ` | `us-east-2a` | Availability Zone del nodo |
-| `DATA_FILE` | `/data/incidents.json` | Ruta del archivo JSON en el volumen montado |
+| `DATA_FILE` | `/data/robotics_lab.json` | Ruta de persistencia JSON en el volumen montado |
 
 ---
 
@@ -72,16 +78,19 @@ Documentadas en [app/.env.example](app/.env.example) y renderizadas por nodo med
 │           ├── App.jsx
 │           ├── main.jsx
 │           ├── components/
-│           │   ├── HeroBanner.jsx
-│           │   ├── IncidentForm.jsx
-│           │   ├── IncidentList.jsx
-│           │   ├── LoadBalancerTester.jsx
-│           │   └── NodeMetrics.jsx
+│           │   ├── CloudMonitorView.jsx
+│           │   ├── DiagnosticsView.jsx
+│           │   ├── HandGestureController.jsx
+│           │   ├── HologramCanvas3D.jsx
+│           │   ├── ModuleInspector.jsx
+│           │   ├── PrototypesView.jsx
+│           │   └── TopHud.jsx
 │           ├── services/
 │           │   └── api.js
 │           └── styles/
-│               ├── components.css
 │               ├── global.css
+│               ├── hud.css
+│               ├── panels.css
 │               └── variables.css
 ├── terraform/
 │   ├── alb.tf
@@ -228,7 +237,7 @@ Capturas reales obtenidas accediendo directamente a la URL pública del ALB:
 
 ### Limitaciones actuales y mejoras para producción real
 
-- **Tráfico HTTP en el ALB:** la demostración usa el DNS nativo del ALB sobre HTTP (`:80`) al no contar con dominio propio. Para producción se registraría un dominio en **Route 53**, se emitiría un certificado TLS gratuito en **AWS Certificate Manager (ACM)** y se configuraría listener HTTPS (`:443`) con redirección obligatoria `80 → 443`.
+- **Tráfico HTTP en el ALB y acceso a cámara web:** la demostración usa el DNS nativo del ALB sobre HTTP (`:80`) al no contar con dominio propio. Como los navegadores restringen `getUserMedia()` (cámara web) a contextos seguros (`https://` o `localhost`), en demostración local sobre HTTP se utiliza el flag temporal de Chrome `--unsafely-treat-insecure-origin-as-secure`. Para producción se registraría un dominio en **Route 53**, se emitiría un certificado TLS gratuito en **AWS Certificate Manager (ACM)** y se configuraría listener HTTPS (`:443`) con redirección obligatoria `80 → 443`, habilitando el control gestual nativamente en cualquier navegador.
 - **Subredes públicas sin NAT Gateway:** se optó por subredes públicas con SG restrictivos + UFW para evitar el costo por hora del NAT Gateway en laboratorio. En producción las EC2 vivirían en **subredes privadas** sin IP pública, administradas exclusivamente por **AWS SSM Session Manager** (cerrando el puerto 22) y saliendo por NAT Gateway o VPC Endpoints.
 - **Persistencia local por nodo:** los incidentes se guardan en `/data/incidents.json` en cada EC2; por tanto, un incidente creado en `ec2-web-1` no se replica automáticamente en `ec2-web-2`. En producción se usaría **Amazon RDS Multi-AZ** o **Amazon DynamoDB** en subredes privadas.
 - **Auto Scaling, registro de imágenes y observabilidad:** en una fase siguiente se incorporarían un **Auto Scaling Group**, imágenes versionadas en **Amazon ECR**, pipeline CI/CD en **GitHub Actions** y métricas/alarmas centralizadas en **Amazon CloudWatch**.

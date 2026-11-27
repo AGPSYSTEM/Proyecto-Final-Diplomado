@@ -163,7 +163,7 @@
     # =========================================================================
     # FASE 4 · Distribución de código, construcción Docker multi-stage y despliegue
     # =========================================================================
-    - name: "Fase 4 | Limpiar archivos heredados de v1 si existen"
+    - name: "Fase 4 | Limpiar archivos heredados de versiones anteriores si existen"
       ansible.builtin.file:
         path: "{{ app_base_dir }}/src/{{ item }}"
         state: absent
@@ -171,6 +171,12 @@
         - app.py
         - requirements.txt
         - templates
+        - frontend/src/styles/components.css
+        - frontend/src/components/HeroBanner.jsx
+        - frontend/src/components/IncidentForm.jsx
+        - frontend/src/components/IncidentList.jsx
+        - frontend/src/components/LoadBalancerTester.jsx
+        - frontend/src/components/NodeMetrics.jsx
 
     - name: "Fase 4 | Crear subcarpetas de backend y frontend en /opt/esumer-app/src"
       ansible.builtin.file:
