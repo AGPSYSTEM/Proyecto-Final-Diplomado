@@ -161,16 +161,47 @@
         enabled: true
 
     # =========================================================================
-    # FASE 4 · Distribución de código, construcción Docker y despliegue
+    # FASE 4 · Distribución de código, construcción Docker multi-stage y despliegue
     # =========================================================================
-    - name: "Fase 4 | Sincronizar código fuente y Dockerfile hacia /opt/esumer-app/src"
+    - name: "Fase 4 | Limpiar archivos heredados de v1 si existen"
+      ansible.builtin.file:
+        path: "{{ app_base_dir }}/src/{{ item }}"
+        state: absent
+      loop:
+        - app.py
+        - requirements.txt
+        - templates
+
+    - name: "Fase 4 | Crear subcarpetas de backend y frontend en /opt/esumer-app/src"
+      ansible.builtin.file:
+        path: "{{ app_base_dir }}/src/{{ item }}"
+        state: directory
+        owner: root
+        group: "{{ deploy_group }}"
+        mode: "0750"
+      loop:
+        - backend
+        - frontend
+
+    - name: "Fase 4 | Sincronizar código fuente (sin node_modules ni dist locales)"
       ansible.builtin.copy:
-        src: ../app/
-        dest: "{{ app_base_dir }}/src/"
+        src: "../app/{{ item.src }}"
+        dest: "{{ app_base_dir }}/src/{{ item.dest }}"
         owner: root
         group: "{{ deploy_group }}"
         mode: "0640"
         directory_mode: "0750"
+      loop:
+        - { src: "Dockerfile", dest: "Dockerfile" }
+        - { src: ".dockerignore", dest: ".dockerignore" }
+        - { src: "backend/", dest: "backend/" }
+        - { src: "frontend/package.json", dest: "frontend/package.json" }
+        - { src: "frontend/package-lock.json", dest: "frontend/package-lock.json" }
+        - { src: "frontend/vite.config.js", dest: "frontend/vite.config.js" }
+        - { src: "frontend/index.html", dest: "frontend/index.html" }
+        - { src: "frontend/src/", dest: "frontend/src/" }
+      loop_control:
+        label: "{{ item.src }}"
       register: app_source_sync
 
     - name: "Fase 4 | Generar archivo .env del nodo sin credenciales en texto plano"

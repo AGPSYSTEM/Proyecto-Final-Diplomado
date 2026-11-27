@@ -1,3 +1,22 @@
+# =============================================================================
+# Stage 1: Compilación del frontend React + Vite
+# =============================================================================
+FROM node:22-alpine AS frontend-builder
+
+ENV NODE_OPTIONS="--max-old-space-size=384"
+
+WORKDIR /build
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY frontend/vite.config.js frontend/index.html ./
+COPY frontend/src ./src
+RUN npm run build
+
+# =============================================================================
+# Stage 2: Runtime endurecido Python + Flask + Gunicorn (sin Node ni root)
+# =============================================================================
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,17 +26,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Crear usuario no-root con UID/GID fijos para permisos coherentes en volumen /data
+# Usuario no-root con UID/GID fijos para permisos coherentes en volumen /data
 RUN groupadd --gid 10001 --system appuser && \
     useradd --uid 10001 --gid 10001 --system --no-create-home --shell /usr/sbin/nologin appuser && \
-    mkdir -p /data && \
+    mkdir -p /data /app/static && \
     chown -R 10001:10001 /app /data
 
-COPY --chown=10001:10001 requirements.txt ./
+COPY --chown=10001:10001 backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=10001:10001 app.py ./
-COPY --chown=10001:10001 templates ./templates
+COPY --chown=10001:10001 backend/app.py ./
+COPY --from=frontend-builder --chown=10001:10001 /build/dist ./static
 
 USER appuser
 

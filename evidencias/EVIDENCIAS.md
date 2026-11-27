@@ -147,23 +147,40 @@ ec2-web-2                  : ok=23   changed=0    unreachable=0    failed=0    s
 
 ---
 
-## 3. Evidencia de Docker en ambas instancias EC2
+## 3. Evidencia de Docker multi-stage en ambas instancias EC2 (`v2.0.0` · React + Vite + Flask)
 
-Imagen construida (`esumer-opshub:1.0.0`, 187 MB), contenedores en estado `(healthy)`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
+Imagen multi-stage construida (`node:22-alpine` → `python:3.12-slim`, `esumer-opshub:2.0.0`, 188 MB final sin Node.js en runtime), contenedores en estado `(healthy)`, usuario no-root `appuser`, `CapDrop=['ALL']`, `no-new-privileges:true` y política `unless-stopped` para reinicio automático tras reboot de la EC2:
 
 ```text
 $ ansible web_nodes -i inventory.ini -b -m command -a 'docker ps'
 ec2-web-2 | CHANGED | rc=0 >>
 CONTAINER ID   IMAGE                 COMMAND                  CREATED              STATUS                        PORTS                    NAMES
-d81c4f67b30a   esumer-opshub:1.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
+d8b27fa38c33   esumer-opshub:2.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
 
 ec2-web-1 | CHANGED | rc=0 >>
 CONTAINER ID   IMAGE                 COMMAND                  CREATED              STATUS                        PORTS                    NAMES
-b9c6eb7b8aff   esumer-opshub:1.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
+c55ee9c2029e   esumer-opshub:2.0.0   "gunicorn --bind 0.0…"   About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   esumer-opshub
 
 $ docker inspect (resumen de seguridad y reinicio en ambos nodos)
-ec2-web-2: RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | SecurityOpt: ['no-new-privileges:true'] | Health: healthy
-ec2-web-1: RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | SecurityOpt: ['no-new-privileges:true'] | Health: healthy
+ec2-web-1: Image: esumer-opshub:2.0.0 | RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
+ec2-web-2: Image: esumer-opshub:2.0.0 | RestartPolicy: unless-stopped | User: appuser | CapDrop: ['ALL'] | Health: healthy
+```
+
+Verificación de idempotencia tras el despliegue de `v2.0.0`:
+
+```text
+PLAY RECAP (2.ª ejecución v2.0.0) **********************************************
+ec2-web-1                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+ec2-web-2                  : ok=25   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+Verificación de assets estáticos compilados por Vite (`index.html`, `.css` y `.js` separados) y `/health` v2.0.0 detrás del ALB:
+
+```text
+CSS (/assets/index-CxvTiAj_.css): HTTP 200
+JS  (/assets/index-Dx3TvjTV.js):  HTTP 200
+V2 Req #1 | HTTP 200 | {"availability_zone":"us-east-2b","container_id":"d8b27fa38c33","node":"ec2-web-2","status":"healthy","version":"2.0.0"}
+V2 Req #2 | HTTP 200 | {"availability_zone":"us-east-2a","container_id":"c55ee9c2029e","node":"ec2-web-1","status":"healthy","version":"2.0.0"}
 ```
 
 ---

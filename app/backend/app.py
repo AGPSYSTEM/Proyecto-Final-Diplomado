@@ -5,14 +5,17 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, request, send_from_directory
 
-app = Flask(__name__)
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+
+app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
 
 START_TIME = time.time()
 APP_NAME = os.getenv("APP_NAME", "ESUMER OpsHub")
 APP_ENV = os.getenv("APP_ENV", "production")
-APP_VERSION = os.getenv("APP_VERSION", "1.0.0")
+APP_VERSION = os.getenv("APP_VERSION", "2.0.0")
 NODE_NAME = os.getenv("NODE_NAME", socket.gethostname())
 NODE_AZ = os.getenv("NODE_AZ", "local-az")
 CONTAINER_ID = socket.gethostname()
@@ -110,16 +113,8 @@ def add_security_headers(response):
 
 
 @app.get("/")
-def index():
-    meta = node_metadata()
-    incidents = load_incidents()
-    az_theme = "az-a" if NODE_AZ.endswith("a") else "az-b"
-    return render_template(
-        "index.html",
-        meta=meta,
-        incidents=incidents,
-        az_theme=az_theme,
-    )
+def serve_spa():
+    return send_from_directory(app.static_folder, "index.html")
 
 
 @app.get("/health")
@@ -192,6 +187,16 @@ def delete_incident(incident_id: int):
         return jsonify({"error": "Incidente no encontrado."}), 404
     save_incidents(filtered)
     return jsonify({"served_by": node_metadata(), "deleted_id": incident_id}), 200
+
+
+@app.errorhandler(404)
+def handle_404(_error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Ruta de API no encontrada."}), 404
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return send_from_directory(app.static_folder, "index.html")
+    return jsonify({"error": "Frontend no compilado."}), 404
 
 
 if __name__ == "__main__":

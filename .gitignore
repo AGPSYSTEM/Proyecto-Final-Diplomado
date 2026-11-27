@@ -19,6 +19,10 @@ ansible/inventory.ini
 *.env
 !app/.env.example
 
+# Dependencias y artefactos de build locales (Frontend React/Vite)
+app/frontend/node_modules/
+app/frontend/dist/
+
 # Archivos temporales
 *.retry
 __pycache__/

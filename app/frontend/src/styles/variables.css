@@ -1,0 +1,27 @@
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --surface-alt: #0b1220;
+  --border: #334155;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --success: #10b981;
+
+  --az-start: #1e3a8a;
+  --az-end: #2563eb;
+  --az-accent: #60a5fa;
+}
+
+.theme-az-a {
+  --az-start: #1e3a8a;
+  --az-end: #2563eb;
+  --az-accent: #60a5fa;
+}
+
+.theme-az-b {
+  --az-start: #065f46;
+  --az-end: #059669;
+  --az-accent: #34d399;
+}

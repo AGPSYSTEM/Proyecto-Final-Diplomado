@@ -6,12 +6,15 @@ Despliegue completo en **AWS** de una aplicación web y API REST contenerizada c
 
 ## 1. Descripción de la aplicación
 
-- **Nombre:** **ESUMER OpsHub** — Monitor de Alta Disponibilidad y Gestor de Incidentes DevOps.
-- **Origen:** aplicación nueva desarrollada específicamente para este proyecto final con Python 3.12, Flask y Gunicorn.
+- **Nombre:** **ESUMER OpsHub** — Monitor de Alta Disponibilidad y Gestor de Incidentes DevOps (`v2.0.0`).
+- **Origen:** aplicación nueva desarrollada específicamente para este proyecto final con **arquitectura desacoplada**:
+  - **Frontend:** **React 19 + Vite** con separación estricta entre estructura (componentes JSX), lógica/API (`src/services/api.js`) y estilos (`src/styles/variables.css`, `global.css`, `components.css`).
+  - **Backend:** **Flask + Gunicorn** exponiendo la API REST (`/health`, `/api/info`, `/api/incidents`) y sirviendo los artefactos estáticos compilados del SPA.
+  - **Empaquetado Docker multi-stage:** la etapa 1 (`node:22-alpine`) compila el frontend React/Vite y la etapa 2 (`python:3.12-slim`, usuario no-root `appuser`) empaqueta únicamente el runtime final sin Node.js ni `node_modules`.
 - **Propósito y funcionalidad real:**
-  - Interfaz web moderna (`GET /`) que identifica visualmente (color e insignia diferenciados) **qué instancia EC2 y qué Availability Zone** respondieron detrás del ALB (`us-east-2a` en azul índigo vs. `us-east-2b` en verde esmeralda).
-  - Herramienta interactiva integrada para disparar múltiples peticiones a través del ALB y observar el balanceo Multi-AZ en vivo.
-  - **API REST CRUD** funcional (`/api/incidents`: listar `GET`, crear `POST`, actualizar estado `PATCH`, eliminar `DELETE`) y metadatos de nodo (`GET /api/info`).
+  - Interfaz web React (`GET /`) que identifica visualmente (color e insignia diferenciados) **qué instancia EC2 y qué Availability Zone** respondieron detrás del ALB (`us-east-2a` en azul índigo vs. `us-east-2b` en verde esmeralda).
+  - Probador interactivo de balanceo ALB (6 peticiones consecutivas a `/api/info` con resumen por AZ en vivo).
+  - **API REST CRUD** funcional (`/api/incidents`: listar `GET`, crear `POST`, filtrar por estado en React, actualizar estado `PATCH`, eliminar `DELETE`) y metadatos de nodo (`GET /api/info`).
   - **Endpoint de salud** (`GET /health`) que responde `HTTP 200` con estado, nodo, AZ, ID de contenedor y *uptime*, consumido directamente por los *health checks* del Target Group del ALB.
 
 ### Variables de configuración (sin credenciales reales)
@@ -22,7 +25,7 @@ Documentadas en [app/.env.example](app/.env.example) y renderizadas por nodo med
 |---|---|---|
 | `APP_NAME` | `ESUMER OpsHub` | Nombre visible de la aplicación |
 | `APP_ENV` | `production` | Entorno de ejecución |
-| `APP_VERSION` | `1.0.0` | Versión publicada y etiqueta de la imagen Docker |
+| `APP_VERSION` | `2.0.0` | Versión publicada y etiqueta de la imagen Docker |
 | `APP_PORT` | `8000` | Puerto TCP interno de Gunicorn |
 | `NODE_NAME` | `ec2-web-1` | Identificador del nodo EC2 inyectado por Ansible |
 | `NODE_AZ` | `us-east-2a` | Availability Zone del nodo |
@@ -50,14 +53,14 @@ flowchart TB
         subgraph AZ_A["Availability Zone: us-east-2a · Subnet 10.20.1.0/24"]
             EC2_SG_A["SG EC2: in 8000 SOLO desde SG ALB · in 22 SOLO desde /32"]
             EC2_A["EC2 ec2-web-1 (Ubuntu 24.04 LTS)<br/>IMDSv2 · EBS cifrado · IAM Role SSM+ReadTags<br/>Hardening: SSH + UFW + Fail2ban"]
-            DOCKER_A["Docker Container: esumer-opshub:1.0.0<br/>USER appuser (10001) · cap_drop ALL<br/>restart: unless-stopped · :8000"]
+            DOCKER_A["Docker Container: esumer-opshub:2.0.0<br/>React+Vite + Flask · USER appuser · cap_drop ALL<br/>restart: unless-stopped · :8000"]
             EC2_SG_A --> EC2_A --> DOCKER_A
         end
 
         subgraph AZ_B["Availability Zone: us-east-2b · Subnet 10.20.2.0/24"]
             EC2_SG_B["SG EC2: in 8000 SOLO desde SG ALB · in 22 SOLO desde /32"]
             EC2_B["EC2 ec2-web-2 (Ubuntu 24.04 LTS)<br/>IMDSv2 · EBS cifrado · IAM Role SSM+ReadTags<br/>Hardening: SSH + UFW + Fail2ban"]
-            DOCKER_B["Docker Container: esumer-opshub:1.0.0<br/>USER appuser (10001) · cap_drop ALL<br/>restart: unless-stopped · :8000"]
+            DOCKER_B["Docker Container: esumer-opshub:2.0.0<br/>React+Vite + Flask · USER appuser · cap_drop ALL<br/>restart: unless-stopped · :8000"]
             EC2_SG_B --> EC2_B --> DOCKER_B
         end
 
@@ -82,11 +85,30 @@ flowchart TB
 ├── app/
 │   ├── .dockerignore
 │   ├── .env.example
-│   ├── Dockerfile
-│   ├── app.py
-│   ├── requirements.txt
-│   └── templates/
-│       └── index.html
+│   ├── Dockerfile                     # Multi-stage: Node 22 (React/Vite) -> Python 3.12 (Flask/Gunicorn)
+│   ├── backend/
+│   │   ├── app.py
+│   │   └── requirements.txt
+│   └── frontend/
+│       ├── index.html
+│       ├── package.json
+│       ├── package-lock.json
+│       ├── vite.config.js
+│       └── src/
+│           ├── App.jsx
+│           ├── main.jsx
+│           ├── components/
+│           │   ├── HeroBanner.jsx
+│           │   ├── IncidentForm.jsx
+│           │   ├── IncidentList.jsx
+│           │   ├── LoadBalancerTester.jsx
+│           │   └── NodeMetrics.jsx
+│           ├── services/
+│           │   └── api.js
+│           └── styles/
+│               ├── components.css
+│               ├── global.css
+│               └── variables.css
 ├── terraform/
 │   ├── alb.tf
 │   ├── compute.tf
